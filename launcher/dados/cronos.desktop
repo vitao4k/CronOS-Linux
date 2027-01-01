@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=CronOS (Modo de Jogo)
+Comment=Launcher do CronOS em tela cheia com o Gamescope
+Exec=cronos-sessao
+Type=Application
+DesktopNames=gamescope

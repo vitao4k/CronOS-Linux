@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Decide o que aparece na tela: o modo de jogo (CronOS Launcher) ou o desktop (KDE Plasma). Um de cada vez, nunca os dois.
+# O greetd abre este programa ao ligar o PC. Trocar de um para o outro não pede senha nem passa pela tela de login.
+#   Ao ligar            -> modo de jogo
+#   Ao sair do launcher -> desktop
+#   Ao sair do KDE      -> modo de jogo
+#   Se um deles quebrar -> ele mesmo, de novo; se quebrar outra vez em seguida, o outro
+# "cronos-trocar" escreve o pedido quando a pessoa escolhe o destino.
+set -u
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR XDG_SESSION_TYPE=wayland CRONOS_CONSOLE=1
+# O KDE guarda um índice dos programas, o mesmo nos dois modos. Criado sem isto, o menu de aplicativos do desktop fica vazio.
+export XDG_MENU_PREFIX=plasma-
+export MESA_SHADER_CACHE_MAX_SIZE=10G       # ver 50-cronos.conf
+# O teclado escolhido na instalação.
+XKBLAYOUT='' XKBVARIANT=''
+[ -r /etc/vconsole.conf ] && . /etc/vconsole.conf
+export XKB_DEFAULT_LAYOUT="${XKB_DEFAULT_LAYOUT:-${XKBLAYOUT:-br}}" XKB_DEFAULT_VARIANT="${XKB_DEFAULT_VARIANT:-${XKBVARIANT:-}}"
+# Um launcher mais novo que o do sistema, instalado por Configurações > Sistema > Atualizações. É um AppImage na pasta da pessoa.
+novo="${XDG_DATA_HOME:-$HOME/.local/share}/cronos/launcher"
+escolher_launcher() {
+    local do_sistema do_novo
+    unset CRONOS_LAUNCHER APPIMAGE_EXTRACT_AND_RUN
+    [ -x "$novo/CronOS-Launcher.AppImage" ] && [ -r "$novo/versao" ] || return 0
+    do_sistema=$(pacman -Q cronos-launcher 2>/dev/null | awk '{sub(/-[^-]*$/, "", $2); print $2}')
+    read -r do_novo < "$novo/versao"
+    # Quando o do sistema alcança, o da pasta não serve mais.
+    if [ "$(printf '%s\n%s\n' "${do_sistema:-0}" "$do_novo" | sort -V | tail -1)" = "${do_sistema:-0}" ]; then rm -rf "$novo"; return 0; fi
+    export CRONOS_LAUNCHER="$novo/CronOS-Launcher.AppImage" APPIMAGE_EXTRACT_AND_RUN=1
+}
+pedido="$XDG_RUNTIME_DIR/cronos-sessao" registro="${XDG_STATE_HOME:-$HOME/.local/state}/cronos"
+mkdir -p "$registro"
+[ -f /etc/locale.conf ] && { set -a; . /etc/locale.conf; set +a; }
+
+# O registro das duas últimas vezes, para saber o que houve se algo não abrir.
+anotar() { [ -f "$registro/$1.log" ] && mv -f "$registro/$1.log" "$registro/$1.anterior.log"; }
+
+# Nada do que ficou de uma sessão pode continuar rodando, ou confundir, a outra.
+limpar() {
+    # Se a tela do modo de jogo quebrou, o launcher dela pode ter ficado para trás.
+    pkill -u "$(id -u)" -f 'cronos-sessao --dentro'
+    if pkill -u "$(id -u)" -x cronos-launcher; then
+        for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -u "$(id -u)" -x cronos-launcher >/dev/null || break; sleep 0.3; done
+        pkill -KILL -u "$(id -u)" -x cronos-launcher
+    fi
+    systemctl --user stop graphical-session.target plasma-workspace.target 'plasma-*.service' 'app-*.scope' 'app-*@autostart.service' >/dev/null 2>&1
+    systemctl --user unset-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP KDE_FULL_SESSION \
+        KDE_SESSION_VERSION QT_QPA_PLATFORM GAMESCOPE_WAYLAND_DISPLAY CRONOS_SESSAO QT_WAYLAND_RECONNECT >/dev/null 2>&1
+    systemctl --user reset-failed >/dev/null 2>&1
+}
+
+jogo() {
+    anotar jogo
+    escolher_launcher
+    XDG_SESSION_DESKTOP=cronos XDG_CURRENT_DESKTOP=gamescope cronos-sessao > "$registro/jogo.log" 2>&1
+}
+
+desktop() {
+    anotar desktop
+    # O launcher também abre dentro do KDE, mas ali ele é um programa comum.
+    env -u CRONOS_CONSOLE XDG_SESSION_DESKTOP=KDE XDG_CURRENT_DESKTOP=KDE startplasma-wayland > "$registro/desktop.log" 2>&1
+}
+
+proxima=jogo rapidas=0 quebrou=0
+rm -f "$pedido"
+while :; do
+    limpar
+    inicio=$SECONDS
+    echo "$proxima" > "$XDG_RUNTIME_DIR/cronos-atual"
+    atual=$proxima
+    if [ "$atual" = jogo ]; then jogo; saida=$?; proxima=desktop; else desktop; saida=$?; proxima=jogo; fi
+    # Acima de 128, o programa não saiu: foi derrubado por uma falha (134, 139...). Quem estava jogando volta para o launcher.
+    if (( saida > 128 && SECONDS - inicio > 60 )); then quebrou=0; fi
+    # O launcher novo não para em pé: volta o do sistema.
+    if [ "$atual" = jogo ] && (( saida != 0 && SECONDS - inicio < 90 )) && [ -n "${CRONOS_LAUNCHER:-}" ]; then
+        rm -rf "$novo.com-defeito"; mv "$novo" "$novo.com-defeito"; proxima=jogo; continue
+    fi
+    if (( saida > 128 && quebrou == 0 )); then quebrou=1 proxima=$atual; else quebrou=0; fi
+    if [ -r "$pedido" ]; then
+        read -r p < "$pedido"
+        rm -f "$pedido"
+        case $p in jogo | desktop) proxima=$p ;; esac
+    fi
+    # Se nem um nem outro para em pé, é melhor mostrar a tela de login do que ficar piscando para sempre.
+    if (( SECONDS - inicio < 8 )); then rapidas=$((rapidas + 1)); else rapidas=0; fi
+    if (( rapidas >= 5 )); then
+        echo "O modo de jogo e o desktop fecharam sozinhos várias vezes. Os registros estão em $registro." >&2
+        exit 1
+    fi
+done

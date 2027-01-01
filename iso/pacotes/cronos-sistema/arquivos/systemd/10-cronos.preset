@@ -1,0 +1,8 @@
+# No primeiro boot, o systemd pode ligar serviços por conta própria. O governador é ligado pela placa (71-cronos-governador.rules).
+disable cyan-skillfish-governor-smu.service
+enable cronos-ajudante.socket
+enable cronos-sensores.service
+enable cronos-relatorio.service
+enable cronos-ssd.service
+enable cronos-temperatura.service
+enable cronos-abertura.service

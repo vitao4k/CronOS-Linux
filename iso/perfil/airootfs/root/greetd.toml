@@ -1,0 +1,11 @@
+# Liga direto no CronOS. A tela de login em texto só aparece se tudo o mais falhar (usuário: jogador, sem senha).
+[terminal]
+vt = 1
+
+[initial_session]
+command = "cronos-sessoes"
+user = "jogador"
+
+[default_session]
+command = "agreety --cmd cronos-sessoes"
+user = "greeter"

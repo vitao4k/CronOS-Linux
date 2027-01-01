@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+build() { add_module 'ntfs3?'; add_module 'exfat?'; add_runscript; }
+help() { echo "Abre a ISO do CronOS de dentro de um disco NTFS."; }

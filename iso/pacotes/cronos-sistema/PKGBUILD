@@ -1,0 +1,26 @@
+# O que transforma o Arch/CachyOS em CronOS: sessões, troca de modo e padrões do KDE.
+pkgname=cronos-sistema
+pkgver=1.0
+pkgrel=1
+pkgdesc="Sessões e padrões do CronOS"
+arch=(any)
+license=(GPL-3.0-only)
+depends=(cronos-launcher greetd greetd-agreety gamescope kwin plasma-workspace glib2)
+
+package() {
+    local a="$startdir/arquivos"
+    install -Dm755 "$a"/bin/* -t "$pkgdir/usr/bin/"
+    install -Dm644 "$a/cronos-modo-jogo.desktop" -t "$pkgdir/usr/share/applications/"
+    install -Dm644 "$a/systemd/"cronos-*.service -t "$pkgdir/usr/lib/systemd/system/"
+    install -Dm644 "$a/50-cronos.conf" -t "$pkgdir/usr/lib/environment.d/"
+    install -Dm644 "$a/systemd/10-cronos.preset" -t "$pkgdir/usr/lib/systemd/system-preset/"
+    install -Dm644 "$a/systemd/71-cronos-governador.rules" -t "$pkgdir/usr/lib/udev/rules.d/"
+    install -Dm644 "$a/systemd/cronos-memoria.conf" -t "$pkgdir/usr/lib/tmpfiles.d/"
+    install -Dm644 "$a/systemd/99-cronos.conf" -t "$pkgdir/usr/lib/sysctl.d/"
+    install -Dm644 "$a/systemd/50-cronos-zram.conf" "$pkgdir/usr/lib/systemd/zram-generator.conf.d/50-cronos.conf"
+    install -d "$pkgdir/etc/skel/Desktop"       # sem acento: o pacman tropeça neles quando o idioma ainda não foi definido
+    cp -r "$a/skel/.config" "$pkgdir/etc/skel/"
+    find "$pkgdir/etc/skel" -type f -exec chmod 644 {} +
+    # O KDE só abre um atalho sem perguntar se ele for executável.
+    install -m755 "$a/cronos-modo-jogo.desktop" "$pkgdir/etc/skel/Desktop/modo-de-jogo.desktop"
+}

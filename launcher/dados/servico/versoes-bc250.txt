@@ -1,0 +1,14 @@
+# Kernel e Mesa da BC-250 usados na ISO: nome, versão, arquivo e soma. Não edite.
+lib32-mesa 3:26.3.3-1.531 lib32-mesa-26.3.3-1.531-x86_64.pkg.tar.zst e7febe3b4ee896432207a4866d263732e8d34c7f85c1f096d5cbbd34cdcecc7c
+lib32-vulkan-mesa-implicit-layers 3:26.3.3-1.531 lib32-vulkan-mesa-implicit-layers-26.3.3-1.531-x86_64.pkg.tar.zst 84e954fc9ea102dde9eb13e9fce750f86adc7c62148ec9ebdbdb1a00df104d8f
+lib32-vulkan-mesa-layers 3:26.3.3-1.531 lib32-vulkan-mesa-layers-26.3.3-1.531-x86_64.pkg.tar.zst e9245ba05871755ec86ff8ee336eb6a2d39bc8aa383889be19a5cb75e737daf6
+lib32-vulkan-radeon 3:26.3.3-1.531 lib32-vulkan-radeon-26.3.3-1.531-x86_64.pkg.tar.zst bd1ac5ef0de2750a4f5c0812492e8595a4d4cdcc8940b6012134487dafd0510b
+lib32-vulkan-swrast 3:26.3.3-1.531 lib32-vulkan-swrast-26.3.3-1.531-x86_64.pkg.tar.zst 80c765faf4ba5b3400e12cf10d815efbb83fa8ef3ef84ee195e76f1e6516188e
+lib32-vulkan-virtio 3:26.3.3-1.531 lib32-vulkan-virtio-26.3.3-1.531-x86_64.pkg.tar.zst 35f0f9cff898205aa7ae925a8c1a1e3f249eeae8b5c1f19a997179eeb965e08f
+linux-cachyos-bc250 7.4.0-6.556 linux-cachyos-bc250-7.4.0-6.556-x86_64.pkg.tar.zst 5933badd21751ae5319982a9cb56867b9a7b29767a623138f9541020a4a045e7
+mesa 3:26.3.3-1.531 mesa-26.3.3-1.531-x86_64.pkg.tar.zst d3b22337ec52907a7629acaf0c4870f573532e19d85f5dc78035f79f8705f383
+vulkan-mesa-implicit-layers 3:26.3.3-1.531 vulkan-mesa-implicit-layers-26.3.3-1.531-x86_64.pkg.tar.zst 7303bbbd423b9b9dca82ec615e97ce4d9f7932fcfb90b848abbc31448508a4fb
+vulkan-mesa-layers 3:26.3.3-1.531 vulkan-mesa-layers-26.3.3-1.531-x86_64.pkg.tar.zst c5589c86c316c692d1ec5e2ab8dfcdc74830ac8f6d9a916a77cbf53f2a508dbf
+vulkan-radeon 3:26.3.3-1.531 vulkan-radeon-26.3.3-1.531-x86_64.pkg.tar.zst a32b7bb8b0fc4dcd55295a0c4736e8513b2be7530a2479ba9396b595270fb75b
+vulkan-swrast 3:26.3.3-1.531 vulkan-swrast-26.3.3-1.531-x86_64.pkg.tar.zst 4178374044b3791f3cf182890e0f4f3ffb66ffa27f390c0f56c128ab4ded4ece
+vulkan-virtio 3:26.3.3-1.531 vulkan-virtio-26.3.3-1.531-x86_64.pkg.tar.zst 512302c10fe0deca7243fb8983a0268cc2afd697af8c373084c97dc9650fd65c

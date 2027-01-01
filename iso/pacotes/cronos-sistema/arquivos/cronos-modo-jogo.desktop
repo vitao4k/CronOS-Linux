@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Modo de Jogo
+Comment=Fecha o desktop e volta para o CronOS Launcher
+Exec=cronos-trocar jogo
+Icon=cronos-launcher
+Categories=Game;
+Keywords=console;launcher;jogar;

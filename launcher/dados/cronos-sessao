@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Sessão "console" do CronOS: Gamescope + launcher, sem ambiente de desktop.
+# Aparece na tela de login como "CronOS (Modo de Jogo)".
+#   CRONOS_LAUNCHER   caminho do launcher (padrão: cronos-launcher, no PATH)
+#   CRONOS_GAMESCOPE  opções extras do Gamescope, ex.: "--adaptive-sync -r 120"
+set -u
+launcher="${CRONOS_LAUNCHER:-cronos-launcher}"
+
+if [ "${1:-}" = "--dentro" ]; then
+    # O que a pessoa abrir pelo launcher precisa achar esta tela.
+    dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE >/dev/null 2>&1 || true
+    # Se a tela (Gamescope ou KWin) quebrar, este laço não pode sobrar e abrir um segundo launcher na próxima sessão.
+    pai() { local l; read -r l < "/proc/$$/stat" 2>/dev/null && l=${l##*) } && set -- $l && echo "$2"; }
+    dono=$(pai)
+    # Se o launcher cair, volta sozinho e continua acompanhando o jogo que estiver aberto.
+    falhas=0
+    while :; do
+        inicio=$SECONDS
+        "$launcher" && exit 0        # saída normal: o usuário mandou fechar
+        [ -e "${XDG_RUNTIME_DIR:-/tmp}/cronos-sessao" ] && exit 0      # pediram a outra sessão (cronos-trocar)
+        [ "$(pai)" = "$dono" ] || exit 1      # a tela acabou
+        (( SECONDS - inicio > 60 )) && falhas=0
+        (( ++falhas >= 5 )) && { echo "O launcher falhou $falhas vezes seguidas." >&2; exit 1; }
+        sleep 1
+    done
+fi
+
+# Em máquina virtual, ou se o Gamescope não abrir nesta placa, o KWin sozinho faz o papel dele (sem o resto do KDE).
+kwin() {
+    command -v kwin_wayland >/dev/null || return 1
+    echo "Abrindo o modo de jogo pelo KWin."
+    export XDG_CURRENT_DESKTOP=KDE KDE_SESSION_VERSION=6
+    unset CRONOS_SESSAO
+    exec kwin_wayland --xwayland --no-lockscreen --no-global-shortcuts --exit-with-session "$0 --dentro"
+}
+case ${CRONOS_COMPOSITOR:-} in
+    gamescope) ;;
+    kwin) kwin ;;
+    *) systemd-detect-virt -q --vm 2>/dev/null && kwin ;;
+esac
+command -v gamescope >/dev/null || { kwin; echo "O gamescope não está instalado." >&2; exit 1; }
+# A resolução escolhida em Configurações > Imagem. Sem o arquivo, vale a do monitor.
+tela=()
+arquivo="${XDG_CONFIG_HOME:-$HOME/.config}/cronos/resolucao"
+if [ -r "$arquivo" ] && read -r escolhida < "$arquivo" && [[ $escolhida =~ ^([0-9]{3,5})x([0-9]{3,5})$ ]]; then
+    tela=(-W "${BASH_REMATCH[1]}" -H "${BASH_REMATCH[2]}")
+fi
+export CRONOS_SESSAO=1      # o launcher sabe que esta sessão obedece à resolução escolhida
+inicio=$SECONDS
+# shellcheck disable=SC2086
+gamescope --xwayland-count 1 --hide-cursor-delay 3000 --fade-out-duration 200 \
+    ${tela[@]+"${tela[@]}"} ${CRONOS_GAMESCOPE:-} -- "$0" --dentro && exit 0
+saida=$?
+# Caiu logo ao abrir: não é o launcher, é o Gamescope que não funciona aqui.
+(( SECONDS - inicio < 12 )) && kwin
+exit "$saida"

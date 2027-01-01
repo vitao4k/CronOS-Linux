@@ -1,0 +1,7 @@
+*.AppImage
+build*/
+__pycache__/
+iso/pacotes/cronos-launcher/codigo.tar.gz
+iso/trabalho.img
+iso/copia/
+*.iso

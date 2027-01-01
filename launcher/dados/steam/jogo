@@ -1,0 +1,44 @@
+#!/bin/sh
+# Criado pelo CronOS. Fica entre a Steam e o jogo, para aplicar o que foi escolhido no launcher:
+# GameMode e MangoHud. Uso: jogo NUMERO comando... Sem os arquivos de ajustes, apenas abre o jogo.
+aqui=${0%/*}
+numero=$1
+shift
+gamemode= mangohud=
+# Primeiro o que é só deste jogo. O que a pessoa escreveu nas opções da Steam já está no ambiente, e vale mais que os dois.
+for arquivo in "$aqui/jogos/$numero" "$aqui/todos"; do
+  [ -r "$arquivo" ] || continue
+  while IFS= read -r linha || [ -n "$linha" ]; do
+    case $linha in
+      '' | '#'*) continue ;;
+      +gamemode) gamemode=1; continue ;;
+      +mangohud) mangohud=1; continue ;;
+      *=*) ;;
+      *) continue ;;
+    esac
+    nome=${linha%%=*}
+    case $nome in '' | [0-9]* | *[!A-Za-z0-9_]*) continue ;; esac
+    eval "tem=\${$nome+sim}"
+    [ -n "$tem" ] || export "$nome=${linha#*=}"
+  done < "$arquivo"
+done
+# Nos jogos de Windows basta a variável. Nos de Linux em OpenGL, o MangoHud precisa vir na frente.
+if [ -n "$mangohud" ] && command -v mangohud >/dev/null 2>&1; then
+  windows=
+  for parte in "$@"; do case $parte in */proton) windows=1 ;; esac; done
+  [ -n "$windows" ] || set -- mangohud "$@"
+fi
+if [ -n "$gamemode" ] && command -v gamemoderun >/dev/null 2>&1; then
+  case ":${LD_PRELOAD:-}:" in *gamemode*) ;; *) set -- gamemoderun "$@" ;; esac
+fi
+# Um grupo só para o jogo, fora do da Steam: assim o launcher pode mandar a memória dela para a swap sem tocar na dele.
+# As bibliotecas da Steam atrapalhariam o systemd-run, então elas voltam só para o jogo.
+if command -v systemd-run >/dev/null 2>&1; then
+  sem() { env -u LD_LIBRARY_PATH -u LD_PRELOAD "$@"; }
+  if sem systemd-run --user --scope --quiet --collect true 2>/dev/null; then
+    [ -z "${LD_LIBRARY_PATH+sim}" ] || set -- "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" "$@"
+    [ -z "${LD_PRELOAD+sim}" ] || set -- "LD_PRELOAD=$LD_PRELOAD" "$@"
+    exec env -u LD_LIBRARY_PATH -u LD_PRELOAD systemd-run --user --scope --quiet --collect "--unit=cronos-jogo-$numero-$$" -- env "$@"
+  fi
+fi
+exec "$@"

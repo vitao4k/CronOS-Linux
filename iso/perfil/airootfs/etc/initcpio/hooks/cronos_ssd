@@ -1,0 +1,12 @@
+#!/usr/bin/ash
+# A ISO pode estar em um disco NTFS, e o núcleo precisa ouvir com qual driver abri-lo (img_fs=, posto por dentro/ssd.sh).
+run_hook() {
+    img_fs="$(getarg 'img_fs')"
+    [ "$img_fs" = ntfs3 ] || return 0
+    mount() {
+        case "$*" in
+            *" /run/archiso/img_dev") command mount -i -t ntfs3 "$@" ;;
+            *) command mount "$@" ;;
+        esac
+    }
+}

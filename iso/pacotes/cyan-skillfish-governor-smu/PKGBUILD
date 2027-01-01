@@ -1,0 +1,40 @@
+# Governador da GPU da BC-250, na versão testada com o kernel do CronOS. Base: pacote do AUR (magnap, filippor).
+pkgname=cyan-skillfish-governor-smu
+pkgver=0.4.15
+pkgrel=1
+pkgdesc="Governador da GPU da AMD BC-250"
+arch=(x86_64)
+url="https://github.com/filippor/cyan-skillfish-governor"
+license=(MIT)
+depends=(libdrm)
+makedepends=(cargo git)
+backup=("etc/$pkgname/config.toml")
+options=(!debug)
+source=("governador::git+$url.git#tag=v$pkgver")
+sha256sums=(SKIP)
+_commit=34cea69cdf617d1ad05edc71c4c61df501a13c8e
+
+prepare() {
+    cd governador
+    [ "$(git rev-parse HEAD)" = "$_commit" ] || { echo "A versão $pkgver do governador mudou de código. Parei por segurança."; return 1; }
+    cargo fetch --locked
+}
+
+build() {
+    cd governador
+    CYAN_SKILLFISH_GOVERNOR_VERSION="$pkgver" CARGO_TARGET_DIR=target cargo build --frozen --release --all-features
+}
+
+package() {
+    cd governador
+    install -Dm755 target/release/$pkgname scripts/cyan-skillfish-performance-mode -t "$pkgdir/usr/bin/"
+    install -Dm644 com.cyanskillfish.Governor.conf -t "$pkgdir/usr/share/dbus-1/system.d/"
+    install -Dm644 70-cyan-skillfish-governor.rules -t "$pkgdir/usr/lib/udev/rules.d/"
+    install -Dm644 $pkgname.service -t "$pkgdir/usr/lib/systemd/system/"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # O kernel do CronOS já lê e muda o clock direito: os atalhos pelo SMU só atrapalhariam.
+    sed -e 's/^\( *fix-metrics = \)true/\1false/' -e 's/^method = "busy-flag"/method = "kernel"/' \
+        -e 's/^temp-read = "drm"/temp-read = "sysfs"/' -e 's/^set-method = "smu"/set-method = "kernel"/' default-config.toml > config.pronto
+    [ "$(grep -c '^ *fix-metrics = false\|^method = "kernel"\|^temp-read = "sysfs"\|^set-method = "kernel"' config.pronto)" = 4 ]
+    install -Dm644 config.pronto "$pkgdir/etc/$pkgname/config.toml"
+}

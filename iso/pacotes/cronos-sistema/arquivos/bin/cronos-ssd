@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Só no CronOS aberto pela ISO que está em outro disco: deixa esse disco pronto para uso, no endereço em que ele ficava no outro
+# sistema. Assim dá para testar um jogo que já está nele. O disco já está aberto, só para leitura, por causa da ISO.
+set -u
+de=/run/archiso/img_dev
+mountpoint -q $de || exit 0
+mount -o remount,rw $de || { echo "O disco da ISO ficou só para leitura."; exit 0; }
+loop=$(tr ' ' '\n' < /proc/cmdline | sed -n 's/^img_loop=//p')
+pasta="$de/$(dirname "${loop#/}")"
+para=
+for f in ssd.json copia/copia.json; do
+    [ -n "$para" ] || para=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["ssd"]["pasta"])' "$pasta/$f" 2>/dev/null)
+done
+case $para in /run/media/*..*) para= ;; /run/media/?*) ;; *) para= ;; esac
+[ -n "$para" ] || para="/run/media/system/$(lsblk -ndo LABEL "$(findmnt -no SOURCE $de)" | tr -cd 'A-Za-z0-9 ._-')"
+[ "$para" != /run/media/system/ ] || para=/run/media/system/SSD
+mkdir -p "$para" && mount --bind $de "$para"

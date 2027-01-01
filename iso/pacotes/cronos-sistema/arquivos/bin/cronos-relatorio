@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Junta em um texto só o que ajuda a descobrir um problema. Não lê senhas, contas nem jogos.
+#   cronos-relatorio            salva em ~/relatorio-cronos.txt (pela ISO: na pasta dela, no SSD, que não se perde ao desligar)
+#   cronos-relatorio maquina    na máquina virtual: manda para um arquivo do lado de fora
+set -u
+juntar() {
+    echo "######## CronOS, $(date '+%d/%m/%Y %H:%M:%S'), ligado há $(cut -d. -f1 /proc/uptime) s"
+    . /etc/os-release; echo "$PRETTY_NAME | kernel $(uname -r) | $(systemd-detect-virt || true)"
+    grep -o -m1 'model name.*' /proc/cpuinfo; nproc; free -m; swapon --show
+    echo "---- vídeo"; lspci -nnk 2>/dev/null | grep -A3 -i 'vga\|display\|3d'; ls -l /dev/dri 2>&1
+    echo "---- serviços com problema"; systemctl --failed --no-pager --no-legend
+    echo "---- demora para ligar"; systemd-analyze 2>/dev/null; systemd-analyze blame --no-pager 2>/dev/null | head -12
+    echo "---- sessão"; loginctl list-sessions --no-pager --no-legend; cat /run/user/1000/cronos-atual 2>/dev/null
+    ps -eo user,pid,rss,etimes,comm --sort=-rss | head -40
+    for f in /home/*/.local/state/cronos/*.log; do [ -f "$f" ] && { echo "---- $f"; tail -n 120 "$f"; }; done
+    echo "---- durante o jogo"; cat /run/cronos/jogo.json 2>/dev/null; journalctl -b -u "cronos-ajudante@*" --no-pager -o short-monotonic | grep -i "jogo\|erro" | tail -n 30
+    echo "---- temperatura"; cat /etc/cronos/temperatura.json /run/cronos/temperatura.json /var/lib/cronos/desligou-por-calor 2>/dev/null; journalctl -b -u cronos-temperatura --no-pager -o short-monotonic | tail -n 30
+    echo "---- discos"; lsblk -o NAME,SIZE,FSTYPE,LABEL,MODEL,TRAN,MOUNTPOINTS; cat /etc/fstab /proc/cmdline; bootctl list --no-pager 2>/dev/null | grep -i 'title\|id:'
+    echo "---- instalar e atualizar"; journalctl -b -u "cronos-ajudante@*" --no-pager -o short-monotonic | tail -n 150
+    echo "---- memória"; zramctl; sysctl vm.watermark_scale_factor vm.watermark_boost_factor vm.swappiness vm.page-cluster
+    echo "min_ttl_ms $(cat /sys/kernel/mm/lru_gen/min_ttl_ms 2>&1)"; ls -ld /run/host
+    grep -H -v '^0$' /sys/fs/cgroup/user.slice/memory.low /sys/fs/cgroup/user.slice/user-*.slice/memory.low /sys/fs/cgroup/user.slice/user-*.slice/*/memory.low 2>/dev/null
+    for f in /home/*/.cache/cronos/visualc/registro-download.txt; do [ -f "$f" ] && { echo "---- Visual C++"; tail -n 40 "$f"; }; done
+    echo "---- mensagens do sistema"; journalctl -b -p 4 --no-pager -o short-monotonic | tail -n 250
+    echo "---- greetd"; journalctl -b -u greetd --no-pager -o short-monotonic | tail -n 60
+}
+if [ "${1:-}" = maquina ]; then
+    porta=/dev/virtio-ports/cronos.registro
+    for espera in 30 60 120; do sleep "$espera"; juntar > "$porta" 2>&1; done
+else
+    onde=$HOME
+    if [ -d /run/archiso ] && iso=$(grep -o 'img_loop=[^ ]*' /proc/cmdline); then
+        for p in /run/media/*/*; do d=$p$(dirname "${iso#img_loop=}"); [ -w "$d" ] && { onde=$d; break; }; done
+    fi
+    juntar > "$onde/relatorio-cronos.txt" 2>&1
+    echo "Pronto: $onde/relatorio-cronos.txt"
+fi

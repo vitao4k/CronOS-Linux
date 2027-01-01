@@ -1,0 +1,48 @@
+# O launcher do CronOS, compilado do código que vem junto (codigo.tar.gz).
+pkgname=cronos-launcher
+pkgver=1.4.2
+pkgrel=1
+pkgdesc="Interface principal do CronOS"
+arch=(x86_64)
+license=(GPL-3.0-only)
+depends=(qt6-base qt6-declarative qt6-svg qt6-imageformats qt6-wayland qt6-webengine
+         sdl2-compat libxcb xcb-util xcb-util-keysyms libvterm libarchive python systemd)
+makedepends=(cmake)
+optdepends=('gamescope: modo de jogo' 'umu-launcher: jogos de Windows fora da Steam' 'steam: biblioteca da Steam'
+            'cyan-skillfish-governor-smu: clock da GPU na BC-250')
+options=(!debug !lto)
+source=(codigo.tar.gz
+        "legendary-0.21.1::https://github.com/legendary-gl/legendary/releases/download/0.21.1/legendary_linux_x64"
+        "gogdl-1.4.1::https://github.com/Heroic-Games-Launcher/heroic-gogdl/releases/download/v1.4.1/gogdl_linux_x86_64")
+noextract=(legendary-0.21.1 gogdl-1.4.1)
+sha256sums=(SKIP
+            dbed33bbe96031e65858233e4badf0a1d401bb6cb0cc995d1237cf3a0c826a45
+            685d550ee0ccc509e368da375822a44226206ffe39c5ed1bb8967014aab3dd2c)
+
+build() {
+    mkdir -p ferramentas
+    install -m755 legendary-0.21.1 ferramentas/legendary
+    install -m755 gogdl-1.4.1 ferramentas/gogdl
+    cmake -S cronos-launcher -B montagem -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DPASTA_FERRAMENTAS="$srcdir/ferramentas"
+    cmake --build montagem --parallel "$(nproc)"
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install montagem
+    # O serviço de ajustes já vem instalado: na primeira vez não há senha a pedir.
+    local s="$srcdir/servico"
+    rm -rf "$s"
+    mkdir -p "$s/bc250_smu"
+    install -m755 cronos-launcher/dados/servico/{ajudante.py,jogo.py,temperatura.py,sistema.py,versoes-bc250.txt,instalar.sh,abertura.py,abertura-720.xz,abertura-1080.xz,abertura-1440.xz,abertura-2160.xz} cronos-launcher/dados/swap/swap.sh \
+        cronos-launcher/dados/cu/cu.py cronos-launcher/dados/cu/registros.py cronos-launcher/dados/cpu/cpu.py montagem/carga-cpu montagem/carga-gpu "$s/"
+    [ ! -f "$startdir/versoes.txt" ] || install -m755 "$startdir/versoes.txt" "$s/versoes-bc250.txt"
+    cp cronos-launcher/dados/cpu/bc250_smu/* "$s/bc250_smu/"
+    mkdir -p "$pkgdir/usr/lib/systemd/system"
+    CRONOS_AJUDANTE_RAIZ="$pkgdir" CRONOS_AJUDANTE_DEST=/usr/lib/cronos CRONOS_AJUDANTE_UNIDADES=/usr/lib/systemd/system \
+        CRONOS_AJUDANTE_SO_ARQUIVOS=1 bash "$s/instalar.sh" 1000
+    # Quem pode pedir ajustes é decidido no sistema, e não no pacote.
+    rm -r "$pkgdir/etc/cronos" "$pkgdir/var"
+    # A sessão é aberta por cronos-sessoes (pacote cronos-sistema).
+    rm "$pkgdir/usr/share/wayland-sessions/cronos.desktop"
+    install -Dm644 cronos-launcher/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Relatório de teste do CronOS (só na máquina virtual)
+ConditionPathExists=/dev/virtio-ports/cronos.registro
+After=multi-user.target
+
+[Service]
+ExecStart=/usr/bin/cronos-relatorio maquina
+
+[Install]
+WantedBy=graphical.target

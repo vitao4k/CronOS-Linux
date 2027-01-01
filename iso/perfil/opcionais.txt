@@ -1,0 +1,12 @@
+flatpak-kcm
+plasma-integration
+vulkan-virtio
+vulkan-swrast
+lib32-gamemode
+lib32-mangohud
+firefox-i18n-pt-br
+qemu-guest-agent
+spice-vdagent
+lm_sensors
+mesa-utils
+pacman-contrib

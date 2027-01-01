@@ -1,0 +1,3 @@
+Logos do projeto Simple Icons 16.42.0 (https://simpleicons.org, distribuido em CC0).
+Steam, Epic Games e GOG sao marcas dos seus donos; aqui elas so identificam cada loja.
+O logo do RecompLauncher vem do icone do proprio programa (elripalda, GPL-3.0), em uma cor so.

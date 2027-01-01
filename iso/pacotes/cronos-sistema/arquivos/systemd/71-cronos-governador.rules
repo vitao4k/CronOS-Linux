@@ -1,0 +1,2 @@
+# O governador só entra em cena quando a GPU da BC-250 aparece. Em outra máquina, ele nem é procurado, e nada espera por ele.
+SUBSYSTEM=="drm", KERNEL=="renderD*", ATTRS{vendor}=="0x1002", ATTRS{device}=="0x13fe", TAG+="systemd", ENV{SYSTEMD_WANTS}+="cyan-skillfish-governor-smu.service"

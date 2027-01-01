@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Troca entre o modo de jogo e o desktop:  cronos-trocar jogo | desktop
+set -u
+destino="${1:-}"
+case $destino in jogo | desktop) ;; *) echo "Uso: cronos-trocar jogo | desktop" >&2; exit 2 ;; esac
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+atual=$(cat "$XDG_RUNTIME_DIR/cronos-atual" 2>/dev/null) || { echo "Esta sessão não foi aberta pelo CronOS." >&2; exit 1; }
+[ "$atual" = "$destino" ] && { echo "Você já está no modo $destino."; exit 0; }
+echo "$destino" > "$XDG_RUNTIME_DIR/cronos-sessao"
+if [ "$atual" = desktop ]; then
+    # O jeito normal de sair: o KDE avisa se algum programa tiver algo não salvo, e então a troca não acontece.
+    gdbus call --session --dest org.kde.Shutdown --object-path /Shutdown --method org.kde.Shutdown.logout >/dev/null 2>&1 && exit 0
+    systemctl --user stop plasma-workspace.target
+else
+    # O launcher trata o SIGTERM como uma saída normal.
+    pkill -TERM -u "$(id -u)" -x cronos-launcher
+fi

@@ -1,0 +1,12 @@
+[Unit]
+Description=Sensores e ventoinhas da BC-250
+ConditionVirtualization=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Em outra placa, ou no kernel reserva, o módulo não existe ou não encontra o chip: não é um erro.
+ExecStart=-/usr/bin/modprobe -q nct6687
+
+[Install]
+WantedBy=multi-user.target

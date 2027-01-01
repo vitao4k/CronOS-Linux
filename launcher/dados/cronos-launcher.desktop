@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=CronOS Launcher
+Comment=Modo de jogo do CronOS
+Exec=cronos-launcher
+Icon=cronos-launcher
+Categories=Game;
+Terminal=false

@@ -1,0 +1,12 @@
+[Unit]
+Description=Disco da ISO pronto para uso (só ao testar sem instalar)
+ConditionPathIsMountPoint=/run/archiso/img_dev
+Before=greetd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/cronos-ssd
+
+[Install]
+WantedBy=multi-user.target

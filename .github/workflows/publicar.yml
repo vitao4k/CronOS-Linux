@@ -1,0 +1,33 @@
+# Ao chegar uma marca de versão (v1.4.2), gera o AppImage e o publica em Releases. O launcher instalado o encontra ali.
+name: Publicar
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Programas para compilar
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config file qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools libqt6svg6-dev \
+            libsdl2-dev libxcb-util-dev libxcb-keysyms1-dev libxcb-xtest0-dev libvterm-dev libarchive-dev libgl1-mesa-dev libegl-dev libgles-dev \
+            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtqml-models qt6-image-formats-plugins qt6-l10n-tools
+      - name: Gerar o AppImage
+        working-directory: launcher
+        run: ./empacotar/appimage.sh
+      - name: Conferir a versão
+        working-directory: launcher
+        run: |
+          v=$(QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 ./CronOS-Launcher-x86_64.AppImage --version)
+          echo "$v"
+          [ "$v" = "cronos-launcher ${GITHUB_REF_NAME#v}" ]
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed -n "/^## ${GITHUB_REF_NAME#v}\$/,/^## /{/^## /d;p}" NOVIDADES.md > notas.md
+          gh release create "$GITHUB_REF_NAME" launcher/CronOS-Launcher-x86_64.AppImage --title "CronOS Launcher ${GITHUB_REF_NAME#v}" --notes-file notas.md
