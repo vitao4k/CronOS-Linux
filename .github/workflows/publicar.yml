@@ -1,8 +1,12 @@
-# Ao chegar uma marca de versão (v1.4.2), gera o AppImage e o publica em Releases. O launcher instalado o encontra ali.
+# A cada envio, gera o AppImage e confere se ele abre. Para publicar a versão em Releases: aba Actions > Publicar > Run workflow
+# (ou enviar a marca da versão, como v1.4.2). O launcher instalado encontra a versão nova ali.
 name: Publicar
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+    paths-ignore: ["**.md", "docs/**", "iso/**"]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -22,12 +26,16 @@ jobs:
       - name: Conferir a versão
         working-directory: launcher
         run: |
-          v=$(QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 ./CronOS-Launcher-x86_64.AppImage --version)
-          echo "$v"
-          [ "$v" = "cronos-launcher ${GITHUB_REF_NAME#v}" ]
+          v=$(sed -n 's/^project(cronos-launcher VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          d=$(QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 ./CronOS-Launcher-x86_64.AppImage --version)
+          echo "$d"
+          [ "$d" = "cronos-launcher $v" ]
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "v$v" ]
+          echo "VERSAO=$v" >> "$GITHUB_ENV"
       - name: Publicar
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sed -n "/^## ${GITHUB_REF_NAME#v}\$/,/^## /{/^## /d;p}" NOVIDADES.md > notas.md
-          gh release create "$GITHUB_REF_NAME" launcher/CronOS-Launcher-x86_64.AppImage --title "CronOS Launcher ${GITHUB_REF_NAME#v}" --notes-file notas.md
+          sed -n "/^## $VERSAO\$/,/^## /{/^## /d;p}" NOVIDADES.md > notas.md
+          gh release create "v$VERSAO" launcher/CronOS-Launcher-x86_64.AppImage --target "$GITHUB_SHA" --title "CronOS Launcher $VERSAO" --notes-file notas.md
