@@ -12,6 +12,10 @@
 #include "armazenamento.h"
 #include "conexoes.h"
 #include "consumo.h"
+#include "quadros.h"
+#include <sys/prctl.h>
+#include "desinstalador.h"
+#include "enxuto.h"
 #include "contasteam.h"
 #include "despedida.h"
 #include "efeitos.h"
@@ -114,6 +118,7 @@ static QString temaDeIcones()
 
 int main(int argc, char **argv)
 {
+    ::prctl(PR_SET_NAME, "cronos-launcher");      // no AppImage, o nome seria "AppRun", e a troca de modo não o acharia
     // Antes de tudo, sem depender de tela: é assim que o launcher em uso confere um AppImage novo.
     if (argc == 2 && !qstrcmp(argv[1], "--version")) { puts("cronos-launcher " VERSAO_SISTEMA); return 0; }
     // Ambiente original, antes dos nossos ajustes: é o que os jogos recebem.
@@ -190,6 +195,9 @@ int main(int argc, char **argv)
     Site site(executor.ambiente(), dados);
     Despedida despedida(&steam, &executor);
     Consumo consumo;
+    Quadros quadros;
+    Enxuto enxuto;
+    QTimer::singleShot(8000, &enxuto, &Enxuto::limparSobras);
     Janelas janelas;
     Controle controle;
     app.installEventFilter(&controle);
@@ -518,6 +526,24 @@ int main(int argc, char **argv)
         if (!downloads.item(id.section('-', 0, 0), id.section('-', 1)).isEmpty()) return QObject::tr("Este jogo está na fila de downloads. Espere terminar.");
         return QString();
     });
+    // ---- Desinstalar jogos adicionados pelo executável ----
+    Desinstalador desinstalador;
+    desinstalador.definirPedido([&](const QString &id) { const QVariantMap i = biblioteca.item(id); return Desinstalador::Pedido{id, i["nome"].toString(), i["arquivo"].toString(), i["argumentos"].toString()}; });
+    desinstalador.definirImpedimento([&](const QString &id) { return executor.ativo() && executor.atualId() == id ? QObject::tr("O jogo está aberto. Feche antes.") : biblioteca.item(id).isEmpty() ? QObject::tr("O jogo não está mais na biblioteca.") : QString(); });
+    desinstalador.definirLugar([&] {
+        Desinstalador::Lugar l;
+        l.casa = QDir::homePath();
+        for (auto p : {QStandardPaths::DownloadLocation, QStandardPaths::DesktopLocation, QStandardPaths::DocumentsLocation, QStandardPaths::PicturesLocation, QStandardPaths::MusicLocation, QStandardPaths::MoviesLocation,
+                       QStandardPaths::PublicShareLocation, QStandardPaths::TemplatesLocation}) l.comuns << QStandardPaths::writableLocation(p);
+        QFile m("/proc/self/mountinfo");
+        if (m.open(QIODevice::ReadOnly)) l.montagens = Desinstalador::montagensDe(m.readAll());
+        l.proibidas << dados << estado << cache << QCoreApplication::applicationDirPath();
+        if (!steam.raiz().isEmpty()) l.proibidas << steam.raiz();
+        for (const QString &c : steam.bibliotecas()) l.proibidas << QFileInfo(c).path();
+        for (const Item &i : epic.instalados() + gog.instalados()) l.proibidas << i.loja["pasta"].toString();
+        l.proibidas.removeAll(QString());
+        return l;
+    });
     auto bloqueio = [&](const QString &id) { return armazenamento.movendo() == id ? QObject::tr("O jogo está mudando de disco. Espere terminar.") : QString(); };
     executor.definirBloqueio([&, bloqueio](const QString &id) { return ajudante.mudandoSistema() ? QObject::tr("O sistema está sendo atualizado. Espere terminar para jogar.") : ajudante.testando() ? QObject::tr("Há um teste de desempenho em andamento. Espere terminar para jogar.") : bloqueio(id); });
     downloads.definirBloqueio(bloqueio);
@@ -611,6 +637,10 @@ int main(int argc, char **argv)
     qmlRegisterSingletonInstance(uri, 1, 0, "Recomp", &recomp);
     qmlRegisterSingletonInstance(uri, 1, 0, "Despedida", &despedida);
     qmlRegisterSingletonInstance(uri, 1, 0, "Consumo", &consumo);
+    quadros.definirDisponivel(janelas.gamescope());
+    qmlRegisterSingletonInstance(uri, 1, 0, "Quadros", &quadros);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Enxuto", &enxuto);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Desinstalador", &desinstalador);
 
     QQmlApplicationEngine motor;
     motor.addImageProvider("glifo", new ProvedorGlifos);

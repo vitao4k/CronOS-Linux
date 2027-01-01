@@ -38,7 +38,7 @@ import subprocess
 import sys
 import time
 
-VERSAO = 8
+VERSAO = 9
 AQUI = pathlib.Path(__file__).resolve().parent
 RAIZ = pathlib.Path(os.environ.get("CRONOS_AJUDANTE_RAIZ", "/"))      # outra pasta no lugar de "/", só nos testes
 TESTE = "CRONOS_AJUDANTE_RAIZ" in os.environ
@@ -316,8 +316,8 @@ def cpu(c, *a, teste=False):
         return rodar(c, [sys.executable, "-I", "-B", str(AQUI / "cpu.py"), *map(str, a)], teste, erros)
 
 
-def cpu_testar(c, mhz, mv, graus):
-    ok, texto, salvo = cpu(c, "testar", mhz, mv, graus, teste=True)
+def cpu_testar(c, mhz, mv, graus, minutos=1):
+    ok, texto, salvo = cpu(c, "testar", mhz, mv, graus, minutos, teste=True)
     if ok and salvo:
         salvar(cpu=salvo)
     return resultado(ok, texto)
@@ -724,7 +724,7 @@ PEDIDOS = {
     "animacao": (animacao, {"ligada": um_de(True, False)}, {}, False),
     "protecoes": (protecoes, {"ligadas": um_de(True, False)}, {"senha": senha_boa}, False),
     "swap": (swap, {}, {"arquivo": faixa(0, 64), "zram": faixa(0, 200), "compressao": um_de("lz4", "zstd"), "uso": faixa(0, 200)}, False),
-    "cpu-testar": (cpu_testar, {"mhz": faixa(3500, 4200), "mv": faixa(950, 1300), "graus": faixa(70, 90)}, {}, True),
+    "cpu-testar": (cpu_testar, {"mhz": faixa(3500, 4200), "mv": faixa(950, 1300), "graus": faixa(70, 90)}, {"minutos": um_de(1, 5, 15, 30)}, True),
     "cpu-reaplicar": (cpu_reaplicar, {}, {}, True),
     "cpu-fabrica": (cpu_fabrica, {}, {}, True),
     "cu-testar": (cu_testar, {"cus_": faixa(24, 40, 2), "segundos": faixa(10, 600)}, {"todas": um_de(True, False)}, True),

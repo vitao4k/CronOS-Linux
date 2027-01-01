@@ -124,8 +124,8 @@ void Controle::ler()
                                        ? "playstation" : "xbox";
                 m_estilo = m_estiloControle;
                 m_leitura.start(8);
-                m_temExclusivo = false;  // o controle novo ainda não está reservado
-                if (m_querExclusivo) m_troca.start();
+                // Chega sempre livre. Se o launcher está com o controle, este também passa a ser dele; os outros não mudam.
+                if (m_querExclusivo) { m_tentativas = 0; m_troca.start(); }
                 atualizarBateria();
                 emit mudou();
             }
@@ -327,8 +327,8 @@ void Controle::aplicarExclusivo()
             for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b)
                 if (SDL_GameControllerGetButton(c, SDL_GameControllerButton(b))) return;
     m_troca.stop();
-    if (m_temExclusivo == m_querExclusivo) return;
-    m_temExclusivo = m_querExclusivo;
+    // Vale sempre para todos os ligados, sem confiar em uma lembrança do que foi feito antes: um controle que apareceu
+    // com o painel aberto fazia o launcher achar que nada estava reservado, e o jogo nunca mais recebia os botões.
     for (auto *c : std::as_const(m_abertos))
         if (const char *d = SDL_GameControllerPath(c)) reservar(d, m_querExclusivo);
 }

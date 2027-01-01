@@ -7,7 +7,7 @@ o=(-name CronOS -machine q35,accel=kvm -cpu host -smp "$VM_CPUS" -m "$VM_MEM"
    -audiodev "$QEMU_SOM,id=som" -device ich9-intel-hda -device hda-output,audiodev=som
    -nic user,model=virtio-net-pci -device virtio-rng-pci
    -device virtio-serial-pci -chardev file,id=registro,path=/projeto/relatorio-vm.txt -device virtserialport,chardev=registro,name=cronos.registro
-   -drive file=/projeto/CronOS-1.0.iso,if=none,id=iso,media=cdrom,readonly=on -device ide-cd,drive=iso,bootindex=1)
+   -drive file=/projeto/CronOS-1.1.iso,if=none,id=iso,media=cdrom,readonly=on -device ide-cd,drive=iso,bootindex=1)
 if [ -n "${VM_DISCO:-}" ]; then
     # Fica nesta pasta de uma vez para a outra: depois de instalar, a máquina virtual liga por ele.
     [ -e /projeto/disco-vm.qcow2 ] || qemu-img create -q -f qcow2 /projeto/disco-vm.qcow2 60G

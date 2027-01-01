@@ -28,6 +28,11 @@
 #include "ajustes.h"
 #include "conexoes.h"
 #include "consumo.h"
+#include "quadros.h"
+#include "desinstalador.h"
+#include "enxuto.h"
+#include <sys/ipc.h>
+#include <sys/msg.h>
 #include "despedida.h"
 #include "site.h"
 #include "contasteam.h"
@@ -2009,6 +2014,197 @@ private slots:
         o.definirSalvo(true, {}, {{"teto", 2000}, {"ajuste", 0}});
         QVERIFY(o.divergencias().isEmpty());
     }
+    void quadrosPorSegundo()
+    {
+        auto msg = [](quint32 versao, quint64 t) { QByteArray b(90, '\0'); memcpy(b.data(), &versao, 4); memcpy(b.data() + 8, &t, 8); return b; };
+        QCOMPARE(Quadros::tempoDoQuadro(msg(1, 16666666)), quint64(16666666));
+        QCOMPARE(Quadros::tempoDoQuadro(msg(1, ~0ull)), quint64(0));            // mensagem sobre o monitor
+        QCOMPARE(Quadros::tempoDoQuadro(msg(2, 16666666)), quint64(0));         // formato que não conhecemos
+        QCOMPARE(Quadros::tempoDoQuadro(QByteArray(8, '\0')), quint64(0));
+        QCOMPARE(Quadros::conta(QList<quint64>(60, 16666666), 1000), 60);
+        QCOMPARE(Quadros::conta(QList<quint64>(142, 6944444), 1000), 144);
+        QCOMPARE(Quadros::conta({}, 1000), 0);
+        QCOMPARE(Quadros::conta(QList<quint64>(10, 16666666), 1000), 10);       // travou no meio do segundo
+        // A fila de verdade do sistema.
+        const int chave = 0x43524f4e ^ int(QCoreApplication::applicationPid()), fila = ::msgget(chave, 0600 | IPC_CREAT);
+        if (fila < 0) QSKIP("sem filas do sistema aqui");
+        struct { long tipo = 1; char d[90]; } m;
+        const QByteArray b = msg(1, 20000000);
+        memcpy(m.d, b.constData(), 90);
+        for (int i = 0; i < 30; ++i) ::msgsnd(fila, &m, 90, IPC_NOWAIT);        // restos de antes: não contam
+        Quadros q(chave);
+        q.medir(true);
+        QCOMPARE(q.fps(), -1);
+        QTimer t;
+        connect(&t, &QTimer::timeout, this, [&] { ::msgsnd(fila, &m, 90, IPC_NOWAIT); });
+        t.setTimerType(Qt::PreciseTimer);
+        t.start(20);
+        QTRY_VERIFY_WITH_TIMEOUT(q.fps() > 0, 3000);
+        QVERIFY2(q.fps() >= 40 && q.fps() <= 50, qPrintable(QString::number(q.fps())));
+        q.medir(false);
+        QCOMPARE(q.fps(), -1);
+        ::msgctl(fila, IPC_RMID, nullptr);
+    }
+    void launcherEnxuto()
+    {
+        const QByteArray m = "7f0000000000-7f0000100000 rw-p 00000000 00:00 0 \n7f0000100000-7f0000200000 r-xp 00000000 08:01 55 /usr/lib/libQt6Core.so\n"
+                             "7f0000200000-7f0000210000 rw-p 00000000 08:01 55 /usr/lib/libQt6Core.so\n7f0000300000-7f0000400000 rw-s 00000000 00:05 99 /dev/dri/renderD128\n"
+                             "7f0000500000-7f0000600000 rw-p 00000000 00:05 99 /dev/nvidia0\n55d000000000-55d000200000 rw-p 00000000 00:00 0 [heap]\n7ffd00000000-7ffd00004000 r--p 00000000 00:00 0 [vvar]\n";
+        const auto l = Enxuto::pedacos(m);
+        QCOMPARE(l.size(), 3);
+        QCOMPARE(l[0].first, quintptr(0x7f0000000000));
+        QCOMPARE(l[2].second, quintptr(0x55d000200000));
+        QCOMPARE(Enxuto::pedacosDe(m + "7e0000000000-7e0000100000 r-xp 00000000 00:2a 7 /tmp/app1/usr/lib/a.so\n7e0000200000-7e0000210000 rw-p 00000000 00:2a 7 /tmp/app1/usr/lib/a.so\n7e0000300000-7e0000310000 r-xp 00000000 00:2a 8 /tmp/app12/b.so\n", "/tmp/app1").size(), 1);
+        QVERIFY(Enxuto::pedacosDe(m, "").isEmpty() && !Enxuto::naMemoria(""));
+        QTemporaryDir so;
+        for (const char *n : {"appimage_extracted_a", "appimage_extracted_b"}) criar(so.path() + '/' + n + "/usr/bin/cronos-launcher", "x");
+        criar(so.path() + "/appimage_extracted_c/usr/bin/outro", "x");
+        criar(so.path() + "/proc/12/maps", ("1-2 r-xp 0 0 1 " + so.path() + "/appimage_extracted_b/usr/bin/cronos-launcher\n").toUtf8());
+        QCOMPARE(Enxuto::sobras(so.path(), so.path() + "/proc", 0), QStringList{so.path() + "/appimage_extracted_a"});
+        QVERIFY(Enxuto::sobras(so.path(), so.path() + "/proc").isEmpty());          // recente: pode estar abrindo agora
+        QTemporaryDir arq;
+        criar(arq.path() + "/a/b.bin", QByteArray(200000, 'z'));
+        QCOMPARE(Enxuto::guardarArquivos(arq.path()), qint64(200000));
+        QFile lido(arq.path() + "/a/b.bin");
+        QVERIFY(lido.open(QIODevice::ReadOnly) && lido.readAll().count('z') == 200000);
+        QCOMPARE(Enxuto::uso("VmRSS:\t  900 kB\nRssAnon:\t    100 kB\nVmSwap:\t   40 kB\n"), qMakePair(qint64(102400), qint64(40960)));
+        QTemporaryDir d;
+        QVERIFY(!Enxuto(d.path()).pode());
+        criar(d.path() + "/proc/meminfo", "SwapFree: 8000000 kB\n");
+        criar(d.path() + "/proc/swaps", "Filename Type Size Used Priority\n/swapfile file 8000000 0 -2\n");
+        QVERIFY(!Enxuto(d.path()).pode());                    // em disco, a volta engasgaria
+        criar(d.path() + "/proc/swaps", "Filename Type Size Used Priority\n/dev/zram0 partition 8000000 0 100\n");
+        Enxuto e(d.path());
+        QVERIFY(e.pode());
+        // Passa por cima da memória deste próprio programa: ela precisa continuar inteira.
+        QByteArray g(8 << 20, 'x');
+        QSignalSpy s(&e, &Enxuto::mudou);
+        e.definirEspera(50);
+        e.situacao(true, true);
+        QVERIFY(s.wait(8000));
+        QVERIFY(e.medida()["antes"].toLongLong() > 0);
+        QCOMPARE(g.count('x'), g.size());
+        e.situacao(false, true);
+    }
+    void raizDoJogo()
+    {
+        QTemporaryDir d;
+        const QString c = QFileInfo(d.path()).canonicalFilePath() + "/home/eu", J = c + "/Jogos", S = QFileInfo(d.path()).canonicalFilePath() + "/midia/SSD";
+        Desinstalador::Lugar l;
+        l.casa = c;
+        l.comuns = {c + "/Baixados", c + "/Documentos"};
+        l.montagens = {"/", S, c + "/Jogos/Montado/outro"};
+        l.proibidas = {c + "/.local/share/cronos", c + "/LojaEpic/Alan"};
+        auto t = [&](const QString &p) { criar(p, "x"); return p; };
+        auto acha = [&](const QString &exe, const QString &arg = {}) { return Desinstalador::procurar(t(exe), arg, l); };
+        // ---- Certos ----
+        t(J + "/Simples/dado.pak");
+        QCOMPARE(acha(J + "/Simples/jogo.exe").pasta, J + "/Simples");
+        QCOMPARE(acha(J + "/Sozinho/jogo.x86_64").pasta, J + "/Sozinho");
+        t(J + "/Fundo/data/a.pak"); t(J + "/Fundo/leia.txt");
+        QCOMPARE(acha(J + "/Fundo/bin/x64/jogo.exe").pasta, J + "/Fundo");                        // executável em subpasta
+        t(J + "/Unreal/Engine/Binaries/a.dll"); t(J + "/Unreal/Projeto/Content/Paks/p.pak");
+        QCOMPARE(acha(J + "/Unreal/Projeto/Binaries/Win64/Projeto-Win64-Shipping.exe").pasta, J + "/Unreal");
+        t(J + "/DaGog/goggame-123.info");
+        QCOMPARE(acha(J + "/DaGog/NomeEsquisito/jogo.exe").pasta, J + "/DaGog");
+        t(J + "/GogLinux/start.sh"); t(J + "/GogLinux/support/a.sh");
+        QCOMPARE(acha(J + "/GogLinux/game/jogo.x86_64").pasta, J + "/GogLinux");
+        t(c + "/Hollow/Hollow_Data/a.assets");
+        QCOMPARE(acha(c + "/Hollow/Hollow.exe").pasta, c + "/Hollow");                            // direto na pasta pessoal
+        QCOMPARE(acha(c + "/.wine/drive_c/Program Files (x86)/Antigo/jogo.exe").pasta, c + "/.wine/drive_c/Program Files (x86)/Antigo");
+        t(J + "/RPG/Aventura/Aventura.pck");
+        QCOMPARE(acha(J + "/RPG/Aventura/Aventura.exe").pasta, J + "/RPG/Aventura");              // separado por gênero
+        const auto ap = acha(c + "/Baixados/Jogo.AppImage");
+        QVERIFY(ap.certo() && ap.soArquivo);
+        QCOMPARE(ap.pasta, c + "/Baixados/Jogo.AppImage");
+        // ---- Na dúvida, não ----
+        auto nega = [&](const Desinstalador::Achado &a) { return !a.certo() && a.pasta.isEmpty() && !a.motivo.isEmpty(); };
+        QVERIFY(nega(acha(c + "/Baixados/solto.exe")));
+        QVERIFY(nega(acha(J + "/solto.exe")));
+        QVERIFY(nega(acha(c + "/solto.exe")));
+        QFile::remove(J + "/solto.exe");
+        QVERIFY(nega(acha(J + "/bin/jogo.exe")));
+        t(c + "/Trecos/foto.jpg"); t(c + "/Trecos/viagem/a.jpg");
+        QVERIFY(nega(acha(c + "/Trecos/game/jogo.exe")));                                         // nada diz que Trecos é do jogo
+        t(c + "/Misturado/conta.docx");
+        QVERIFY(nega(acha(c + "/Misturado/jogo.exe")));
+        t(c + "/Projeto/planta.dwg");
+        QVERIFY(nega(acha(c + "/Projeto/jogo.exe")));
+        t(c + "/Varios/Um/um.exe"); t(c + "/Varios/Um/um.pak"); t(c + "/Varios/Dois/dois.exe"); t(c + "/Varios/Dois/d.dll");
+        QVERIFY(nega(acha(c + "/Varios/menu.exe")));
+        t(c + "/Confuso/outro.exe");
+        QVERIFY(nega(acha(c + "/Confuso/Pasta/jogo.exe")));
+        QVERIFY(nega(acha(c + "/.config/algo/jogo.exe")));
+        QVERIFY(nega(acha(c + "/.local/share/cronos/prefixos/a/drive_c/Games/X/x.exe")));
+        QVERIFY(nega(acha(c + "/LojaEpic/Alan/bin/alan.exe")));
+        QVERIFY(nega(acha(c + "/SteamLibrary/steamapps/common/Portal/portal.exe")));
+        QVERIFY(nega(acha(J + "/Montado/jogo.exe")));                                             // outro disco dentro
+        QVERIFY(nega(acha(J + "/Simples/jogo.exe", "--rom /jogos/zelda.iso")));                    // emulador
+        QVERIFY(!nega(acha(J + "/Simples/jogo.exe", "-windowed -w 1920")));
+        QVERIFY(nega(acha(QFileInfo(d.path()).canonicalFilePath() + "/opt/jogo/jogo.exe")));       // fora da pasta pessoal
+        QVERIFY(nega(Desinstalador::procurar("/usr/bin/env", {}, l)));
+        QVERIFY(nega(Desinstalador::procurar(J + "/nao/existe.exe", {}, l)));
+        QFile::link(J + "/Simples/jogo.exe", J + "/Sozinho/atalho.exe");
+        QVERIFY(nega(Desinstalador::procurar(J + "/Sozinho/atalho.exe", {}, l)));
+        QFile::remove(J + "/Sozinho/atalho.exe");
+        l.outros = {J + "/Simples/configurar.exe"};
+        QVERIFY(nega(acha(J + "/Simples/jogo.exe")));                                             // dois itens na mesma pasta
+        QCOMPARE(Desinstalador::montagensDe("36 35 98:0 / /run/media/eu/Meu\\040SSD rw shared:1 - exfat /dev/sda1 rw\n"), QStringList{"/run/media/eu/Meu SSD"});
+    }
+    void apagarJogo()
+    {
+        QTemporaryDir d;
+        const QString c = QFileInfo(d.path()).canonicalFilePath(), J = c + "/Jogos";
+        criar(c + "/importante/save.dat", "1");
+        criar(J + "/Alvo/jogo.exe", "1"); criar(J + "/Alvo/data/a.pak", QByteArray(300000, 'x')); criar(J + "/Vizinho/outro.exe", "1");
+        QFile::link(c + "/importante", J + "/Alvo/data/atalho");
+        QDir().mkpath(J + "/Alvo/presa"); criar(J + "/Alvo/presa/b.dat", "1");
+        QFile::setPermissions(J + "/Alvo/presa", QFile::ReadOwner | QFile::ExeOwner);
+        Desinstalador x;
+        bool aberto = true;
+        x.definirLugar([&] { Desinstalador::Lugar l; l.casa = c; l.montagens = {"/"}; return l; });
+        x.definirPedido([&](const QString &id) { return Desinstalador::Pedido{id, "Alvo", J + "/Alvo/jogo.exe", {}}; });
+        x.definirImpedimento([&](const QString &) { return aberto ? QString("aberto") : QString(); });
+        QVERIFY(!x.verificar("i")["pode"].toBool());
+        aberto = false;
+        const auto r = x.verificar("i");
+        QVERIFY(r["pode"].toBool());
+        QCOMPARE(r["pasta"].toString(), J + "/Alvo");
+        QTRY_VERIFY(x.atual()["bytes"].toDouble() >= 300000);
+        QSignalSpy s(&x, &Desinstalador::terminou);
+        x.apagar("i", J);                                                                         // não é a pasta confirmada
+        QCOMPARE(s.size(), 1);
+        QVERIFY(!s.takeFirst()[2].toBool() && QFile::exists(J + "/Alvo/jogo.exe"));
+        x.apagar("i", J + "/Alvo");
+        QVERIFY(s.wait(5000));
+        QVERIFY2(s[0][2].toBool(), qPrintable(s[0][3].toString()));
+        QVERIFY(s[0][4].toDouble() >= 300000);
+        QVERIFY(!QFile::exists(J + "/Alvo") && QFile::exists(J + "/Vizinho/outro.exe"));
+        QVERIFY(QFile::exists(c + "/importante/save.dat"));                                       // o atalho sai, o que ele aponta fica
+    }
+    void memoriaUnificada()
+    {
+        QTemporaryDir d;
+        const QString r = d.path();
+        criar(r + "/sys/class/drm/card1/device/vendor", "0x1002\n");
+        criar(r + "/sys/class/drm/card1/device/device", "0x13fe\n");
+        criar(r + "/sys/class/drm/card1/device/mem_info_vram_total", "536870912\n");
+        criar(r + "/sys/class/drm/card1/device/mem_info_vram_used", "104857600\n");
+        criar(r + "/proc/meminfo", "MemTotal: 1048576 kB\nMemAvailable: 524288 kB\nSwapTotal: 2048 kB\nSwapFree: 1024 kB\n");
+        Hardware h(r);
+        h.medir();
+        const QVariantMap l = h.leituras();
+        QCOMPARE(l["unificadaTotal"].toDouble(), 1536.0 * 1048576);
+        QCOMPARE(l["unificadaUsada"].toDouble(), 612.0 * 1048576);
+        QCOMPARE(l["swapUsada"].toDouble(), 1048576.0);
+        criar(r + "/sys/class/drm/card1/device/device", "0x744c\n");          // outra placa: as duas separadas
+        Hardware h2(r);
+        h2.medir();
+        QVERIFY(!h2.leituras().contains("unificadaTotal"));
+        // A tela de desempenho e o medidor pedem a medida cada um por si.
+        h2.observar(true); h2.definirNoJogo(true); h2.observar(false);
+        QVERIFY(h2.noJogo() && !h2.observando());
+    }
     void sensores()
     {
         QTemporaryDir d;
@@ -2263,7 +2459,7 @@ private slots:
         QVERIFY(g.open(QIODevice::ReadOnly) && k.open(QIODevice::ReadOnly));
         const QByteArray args = g.readAll(), copiados = k.readAll();
         QVERIFY(args.startsWith("-S -k -p  bash ") && !args.contains("rta") && args.contains(eu));
-        for (const char *x : {"ajudante.py", "jogo.py", "instalar.sh", "abertura.py", "abertura-1080.xz", "swap.sh", "cu.py", "registros.py", "cpu.py", "bc250_smu", "carga-cpu", "carga-gpu"}) QVERIFY2(copiados.contains(x), x);
+        for (const char *x : {"ajudante.py", "jogo.py", "instalar.sh", "abertura.py", "abertura-1080.xz", "papel.jpg", "papel.js", "swap.sh", "cu.py", "registros.py", "cpu.py", "bc250_smu", "carga-cpu", "carga-gpu"}) QVERIFY2(copiados.contains(x), x);
         QVERIFY(!QFile::exists(d.path() + "/estado com 'aspas/servico"));       // as cópias não ficam para trás
         QVERIFY(a.comandoInstalar().startsWith("sudo bash '") && a.comandoInstalar().contains("com '\\''aspas"));
         QProcess b;

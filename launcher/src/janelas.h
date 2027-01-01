@@ -22,6 +22,9 @@ class Janelas : public QObject {
     Q_PROPERTY(bool semBorda READ semBorda CONSTANT)
     Q_PROPERTY(int minimizadas READ minimizadas NOTIFY minimizadasMudaram)     // muda quando alguma janela é minimizada ou volta
     Q_PROPERTY(bool escondido READ escondido NOTIFY mudou)
+    // A janela do launcher é a que recebe o teclado. O "active" do Qt não serve: quando o Painel Rápido fecha, em alguns
+    // Qt ele continua dizendo "sim", e o launcher ficava com o controle do jogo.
+    Q_PROPERTY(bool launcherAtivo READ launcherAtivo NOTIFY launcherAtivoMudou)
     // Wayland sem KDE: não há como saber qual programa está na frente.
     Q_PROPERTY(bool cego READ cego CONSTANT)
     // O sistema não deixou o launcher criar o mouse virtual.
@@ -34,6 +37,7 @@ public:
 
     bool gamescope() const { return m_gamescope; }
     bool escondido() const { return m_escondido; }
+    bool launcherAtivo() const { return m_ativo; }
     bool semBorda() const { return m_semBorda; }
     int minimizadas() const { return m_vezMinimizadas; }
 
@@ -78,6 +82,9 @@ public:
     Q_INVOKABLE void soltar(const QVariantList &pids);
     // Teclado e dicas por cima de outro programa, que continua recebendo as teclas.
     Q_INVOKABLE void abrirPorCima(QQuickWindow *w);
+    // O medidor de desempenho tem um lugar só dele no Gamescope: não disputa com o teclado, as dicas e os avisos.
+    Q_INVOKABLE void abrirMedidor(QQuickWindow *w);
+    Q_INVOKABLE void tamanhoFixo(QQuickWindow *w, const QSizeF &t);
     Q_INVOKABLE void fecharPorCima(QQuickWindow *w);
     // Escreve no programa que está na frente. Aceita qualquer caractere.
     Q_INVOKABLE void digitar(const QString &texto);
@@ -94,6 +101,7 @@ public:
     void teclaFalsa(quint32 simbolo);
 
 signals:
+    void launcherAtivoMudou();
     void mudou();
     void frenteMudou();
     void minimizadasMudaram();
@@ -101,6 +109,8 @@ signals:
     void atalho();   // Ctrl+Alt+Home, de qualquer lugar
 
 private:
+    void conferirFoco();
+    bool m_ativo = false;
     quint32 atomo(const char *nome) const;
     bool pedirFim(quint32 janela);
     void propriedade(quint32 janela, const char *nome, quint32 valor);

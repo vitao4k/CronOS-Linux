@@ -1,4 +1,4 @@
-# CronOS 1.0
+# CronOS 1.1
 
 Liga direto no CronOS Launcher, com o KDE Plasma a um botão de distância. Feito para a AMD BC-250, sobre o CachyOS.
 Dá para testar sem instalar, na máquina virtual ou no PC de verdade, e depois instalar no disco interno, tudo sem pendrive.

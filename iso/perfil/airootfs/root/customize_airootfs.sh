@@ -9,10 +9,10 @@ ln -sf /usr/share/zoneinfo/America/Sao_Paulo /etc/localtime
 
 cat > /etc/os-release <<X
 NAME="CronOS"
-PRETTY_NAME="CronOS 1.0"
+PRETTY_NAME="CronOS 1.1"
 ID=cronos
 ID_LIKE="cachyos arch"
-VERSION_ID=1.0
+VERSION_ID=1.1
 BUILD_ID=rolling
 ANSI_COLOR="38;2;34;211;238"
 LOGO=cronos-launcher

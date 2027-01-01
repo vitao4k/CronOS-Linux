@@ -97,9 +97,19 @@ void Janelas::lerEventos()
 void Janelas::definirPrincipal(QQuickWindow *w)
 {
     m_principal = w;
+    connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, &Janelas::conferirFoco);
+    connect(w, &QWindow::visibleChanged, this, &Janelas::conferirFoco);
     // Quando a janela some, a memória de vídeo dela é devolvida para o jogo.
     w->setPersistentSceneGraph(false);
     w->setPersistentGraphics(false);
+}
+
+void Janelas::conferirFoco()
+{
+    const bool a = m_principal && m_principal->isVisible() && QGuiApplication::focusWindow() == m_principal;
+    if (a == m_ativo) return;
+    m_ativo = a;
+    emit launcherAtivoMudou();
 }
 
 void Janelas::ativar(QWindow *w)
@@ -182,6 +192,9 @@ void Janelas::fecharPainel(QQuickWindow *w)
         xcb_aux_sync(m_x);
     }
     w->setVisible(false);
+    // O Qt não avisa quando a janela que tinha o foco é destruída.
+    connect(w, &QObject::destroyed, this, &Janelas::conferirFoco, Qt::QueuedConnection);
+    conferirFoco();
 }
 
 bool Janelas::telaVazia() const
@@ -539,6 +552,29 @@ void Janelas::soltar(const QVariantList &pids)
     QList<qint64> l;
     for (const QVariant &p : pids) l << p.toLongLong();
     m_kwin.soltar(l);
+}
+
+void Janelas::tamanhoFixo(QQuickWindow *w, const QSizeF &t)
+{
+    const QSize s = t.toSize();
+    if (!w || s.isEmpty()) return;
+    w->setMinimumSize({0, 0});
+    w->setMaximumSize({16777215, 16777215});
+    w->resize(s);
+    w->setMinimumSize(s);
+    w->setMaximumSize(s);
+}
+
+void Janelas::abrirMedidor(QQuickWindow *w)
+{
+    if (!w) return;
+    if (!m_x || !m_gamescope) { abrirPorCima(w); return; }
+    w->setPersistentSceneGraph(false);
+    w->setPersistentGraphics(false);
+    w->create();
+    propriedade(quint32(w->winId()), "GAMESCOPE_EXTERNAL_OVERLAY", 1);
+    xcb_aux_sync(m_x);
+    w->setVisible(true);
 }
 
 void Janelas::abrirPorCima(QQuickWindow *w)

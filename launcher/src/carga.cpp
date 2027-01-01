@@ -1,9 +1,12 @@
 // carga-cpu: ocupa todos os núcleos com contas de resultado conhecido. Se um núcleo errar uma conta, o programa
 // termina com código 3: é o primeiro sinal de clock alto ou tensão baixa demais, antes de o PC travar.
 // Fica rodando até ser encerrado. Usado por dados/cpu/cpu.py, sem Qt.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <pthread.h>
+#include <sched.h>
 #include <thread>
 #include <vector>
 #include <unistd.h>
@@ -29,10 +32,17 @@ __attribute__((noinline)) static uint64_t rodada()
 int main()
 {
     const uint64_t certo = rodada();
-    unsigned n = std::thread::hardware_concurrency();
-    if (n == 0) n = 16;
+    // Uma conta presa em cada processador: nenhum núcleo descansa, e o sistema não passa o trabalho de um para outro.
+    std::vector<int> onde;
+    cpu_set_t pode;
+    if (sched_getaffinity(0, sizeof pode, &pode) == 0)
+        for (int i = 0; i < CPU_SETSIZE; ++i) if (CPU_ISSET(i, &pode)) onde.push_back(i);
+    if (onde.empty()) onde.assign(std::max(1u, std::thread::hardware_concurrency()), -1);
     std::vector<std::thread> l;
-    for (unsigned i = 0; i < n; ++i)
-        l.emplace_back([certo] { for (;;) if (rodada() != certo) _exit(3); });
+    for (const int cpu : onde)
+        l.emplace_back([certo, cpu] {
+            if (cpu >= 0) { cpu_set_t c; CPU_ZERO(&c); CPU_SET(cpu, &c); pthread_setaffinity_np(pthread_self(), sizeof c, &c); }
+            for (;;) if (rodada() != certo) _exit(3);
+        });
     for (auto &t : l) t.join();
 }

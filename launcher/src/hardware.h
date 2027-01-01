@@ -15,6 +15,7 @@ class Hardware : public QObject {
     Q_PROPERTY(QVariantMap leituras READ leituras NOTIFY mudou)
     // Só mede enquanto alguém está olhando (tela de desempenho) ou o overclock pede.
     Q_PROPERTY(bool observando READ observando WRITE observar NOTIFY observandoMudou)
+    Q_PROPERTY(bool noJogo READ noJogo WRITE definirNoJogo NOTIFY observandoMudou)
     Q_PROPERTY(bool bc250 READ bc250 CONSTANT)
     Q_PROPERTY(QVariantList ficha READ ficha CONSTANT)
     // { nome, driver, bits, tipo, unidades, total (só na BC-250) } ou, em placas NVIDIA, { nome, driver, nucleos }
@@ -22,8 +23,11 @@ class Hardware : public QObject {
 public:
     explicit Hardware(const QString &raiz = {}, QObject *pai = nullptr);   // raiz: outra pasta no lugar de "/", nos testes
     QVariantMap leituras() const { return m_leituras; }
-    bool observando() const { return m_relogio.isActive(); }
+    bool observando() const { return m_observando; }
     void observar(bool sim);
+    // O medidor de desempenho está por cima do jogo.
+    bool noJogo() const { return m_noJogo; }
+    void definirNoJogo(bool sim);
     bool bc250() const { return m_bc250; }
     QVariantList ficha() const;
     QVariantMap gpu() const;
@@ -54,5 +58,6 @@ private:
     mutable QVariantMap m_gpu;
     std::unique_ptr<Nvidia> m_nvidia;
     int m_liberadas = 0;
-    bool m_bc250 = false;
+    bool m_bc250 = false, m_observando = false, m_noJogo = false;
+    void ligarRelogio();
 };

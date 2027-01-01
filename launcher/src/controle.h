@@ -100,7 +100,7 @@ private:
     QTimer m_leitura, m_repeticao, m_guia, m_troca, m_segurarB;
     int m_ultimo = -1;
     int m_repetindo = 0, m_bateria = -1, m_ciclos = 0;
-    bool m_enviando = false, m_guiaApertado = false, m_querExclusivo = false, m_temExclusivo = false;
+    bool m_enviando = false, m_guiaApertado = false, m_querExclusivo = false;
     int teclaDoBotao(int botao) const;
     bool m_bFecha = false, m_bSegura = false, m_desviar = false, m_yTeclado = false, m_calmo = false;
     QPointer<QWindow> m_alvo;

@@ -136,7 +136,7 @@ Item {
         if (doJogo) menu.preparar(qsTr("Rodou bem com o ajuste novo?"), p.tipo === "cpu" ? qsTr("A CPU está em %1 MHz, em experiência.").arg(p.mhz) : p.tipo === "cu" ? qsTr("A GPU está com %1 unidades, em experiência.").arg(p.cus)
             : qsTr("A GPU está com a tabela de até %1 MHz, em experiência.").arg(p.mhz), [sim, Object.assign(jogar, { nome: qsTr("Jogar mais um pouco") }), nao(p.tipo === "cu" ? qsTr("Só até reiniciar") : qsTr("Voltar ao que era"))])
         else if (p.tipo === "cpu") menu.preparar(p.mhz < p.alvo ? qsTr("A CPU passou em %1 MHz, e não em %2").arg(p.mhz).arg(p.alvo) : qsTr("A CPU passou no teste em %1 MHz").arg(p.mhz),
-            qsTr("Usou %1 mV e chegou a %2 graus. Já está valendo. Este teste é curto: se puder, jogue algo pesado antes de decidir. Se o PC travar, desligue e ligue: nada fica salvo.").arg(p.mv).arg(p.graus), [sim, jogar, nao(qsTr("Voltar ao que era"))])
+            qsTr("Usou %1 mV e chegou a %2 graus. Já está valendo. Todos os núcleos ficaram %3 min no máximo. Se puder, jogue algo pesado antes de decidir. Se o PC travar, desligue e ligue: nada fica salvo.").arg(p.mv).arg(p.graus).arg(p.duracao || 1), [sim, jogar, nao(qsTr("Voltar ao que era"))])
         else if (p.tipo === "cu") menu.preparar(qsTr("%1 unidades ligadas e aprovadas").arg(p.cus), qsTr("Já estão valendo. Quer que elas liguem sempre junto com o PC?"),
             [sim, jogar, { nome: qsTr("Só até reiniciar"), glifo: "relogio", acao: () => Ajudante.responder(false) }])
         else menu.preparar(qsTr("A tabela nova está valendo, só para teste"), qsTr("O ponto mais alto é %1 MHz com %2 mV. Jogue algo pesado por alguns minutos antes de salvar. Se o PC travar, desligue e ligue: a tabela antiga volta sozinha.").arg(p.mhz).arg(p.mv),
@@ -473,7 +473,8 @@ Item {
             if (Executor.atualId !== item.id) o.push({ nome: qsTr("Desinstalar pelo RecompLauncher"), glifo: "lixeira", perigo: true, acao: () => abrirRecomp("uninstall/" + id) })
         }
         if (!item.appid && !recomp) o.push({ nome: qsTr("Editar"), glifo: "editar", acao: () => { form.preparar(item, ""); abrir(form) } })
-        if (!item.appid && !recomp) o.push({ nome: qsTr("Remover"), glifo: "lixeira", perigo: true, acao: () => confirmarRemocao(item) })
+        if (!item.appid && !recomp) o.push({ nome: qsTr("Tirar da biblioteca"), glifo: "lixeira", acao: () => confirmarRemocao(item) })
+        if (!item.appid && !recomp && item.categoria === "jogo" && !item.sumiu) o.push({ nome: qsTr("Desinstalar"), glifo: "lixeira", perigo: true, acao: () => confirmarDesinstalacao(item) })
         menu.preparar(item.nome, "", o)
         abrir(menu)
     }
@@ -488,10 +489,32 @@ Item {
             { nome: qsTr("Voltar ao original"), glifo: "atualizar", acao: () => mudar({ nome: "", capa: "", heroi: "" }) }])
         abrir(menu)
     }
+    // Apaga o jogo do disco. A pasta é achada sozinha; na dúvida, o motivo aparece e nada é apagado.
+    function textoDaDesinstalacao(r) {
+        const b = r.bytes < 0 ? qsTr("calculando...") : r.bytes >= 1e9 ? (r.bytes / 1e9).toFixed(1).replace(".", ",") + " GB" : Math.max(1, Math.round(r.bytes / 1e6)) + " MB"
+        return (r.soArquivo ? qsTr("Apaga este arquivo para sempre:") : qsTr("Apaga esta pasta e tudo o que há nela, para sempre:")) + "\n\n" + r.pasta + "\n" + qsTr("Tamanho: %1").arg(b)
+            + "\n\n" + qsTr("Saves guardados dentro dela também vão. Os que o jogo guarda em outro lugar ficam.")
+    }
+    function confirmarDesinstalacao(item) {
+        const r = Desinstalador.verificar(item.id), tirar = { nome: qsTr("Só tirar da biblioteca"), glifo: "biblioteca", acao: () => aviso.mostrar(Biblioteca.remover(item.id) ? qsTr("%1 saiu da biblioteca.").arg(item.nome) : Biblioteca.erro) }
+        if (r.pode) menu.preparar(qsTr("Desinstalar %1?").arg(item.nome), textoDaDesinstalacao(r), [{ nome: qsTr("Cancelar"), glifo: "certo", acao: () => Desinstalador.largar() }, tirar,
+            { nome: r.soArquivo ? qsTr("Apagar o arquivo") : qsTr("Apagar a pasta"), glifo: "lixeira", perigo: true, acao: () => { Desinstalador.apagar(item.id, r.pasta); aviso.mostrar(qsTr("Desinstalando %1...").arg(item.nome)) } }])
+        else menu.preparar(qsTr("Não dá para apagar %1 com segurança").arg(item.nome), r.motivo + " " + qsTr("Para não apagar a pasta errada, nada será apagado. Se quiser, apague pelo gerenciador de arquivos."), [{ nome: qsTr("Voltar"), glifo: "certo" }, tirar])
+        menu.desinstalando = r.pode ? item.id : ""
+        abrir(menu)
+    }
+    Connections {
+        target: Desinstalador
+        function onMudou() { const r = Desinstalador.atual; if (r.pode && menu.aberto && menu.desinstalando === r.id) menu.texto = textoDaDesinstalacao(r) }
+        function onTerminou(id, nome, ok, texto, bytes) {
+            if (ok) Biblioteca.remover(id)
+            aviso.mostrar(ok ? bytes >= 1e8 ? qsTr("%1 foi desinstalado: %2 GB liberados.").arg(nome).arg((bytes / 1e9).toFixed(1).replace(".", ",")) : qsTr("%1 foi desinstalado.").arg(nome) : qsTr("Não consegui desinstalar %1. %2").arg(nome).arg(texto), !ok)
+        }
+    }
     function confirmarRemocao(item) {
-        menu.preparar(qsTr("Remover %1?").arg(item.nome), qsTr("Sai apenas da lista. O jogo e os saves continuam no disco."), [
+        menu.preparar(qsTr("Tirar %1 da biblioteca?").arg(item.nome), qsTr("Sai apenas daqui. O jogo e os saves continuam no disco."), [
             { nome: qsTr("Cancelar"), glifo: "certo" },
-            { nome: qsTr("Remover da lista"), glifo: "lixeira", perigo: true, acao: () => aviso.mostrar(Biblioteca.remover(item.id) ? qsTr("%1 foi removido.").arg(item.nome) : Biblioteca.erro) }])
+            { nome: qsTr("Tirar da biblioteca"), glifo: "lixeira", perigo: true, acao: () => aviso.mostrar(Biblioteca.remover(item.id) ? qsTr("%1 foi removido.").arg(item.nome) : Biblioteca.erro) }])
         abrir(menu)
     }
     function menuPrincipal() {

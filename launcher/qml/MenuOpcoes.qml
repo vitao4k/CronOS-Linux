@@ -9,6 +9,7 @@ FocusScope {
     property var opcoes: []       // [{ nome, glifo, perigo, acao }]
     property int indice: 0
     property bool aberto: false
+    property string desinstalando     // o texto muda quando o tamanho da pasta termina de ser medido
     readonly property var dicas: [{ b: "a", t: qsTr("Selecionar") }, { b: "b", t: qsTr("Voltar") }]
     signal fechar()
     anchors.fill: parent
@@ -16,7 +17,7 @@ FocusScope {
     visible: opacity > 0
     Behavior on opacity { NumberAnimation { duration: Tema.rapido } }
 
-    function preparar(t, d, o, inicial) { titulo = t; texto = d || ""; opcoes = o; indice = inicial || 0 }
+    function preparar(t, d, o, inicial) { desinstalando = ""; titulo = t; texto = d || ""; opcoes = o; indice = inicial || 0 }
     function escolher(n) { const o = opcoes[n]; fechar(); if (o && o.acao) o.acao() }
 
     Keys.onPressed: (e) => {

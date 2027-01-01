@@ -52,7 +52,9 @@ class Bc250Smu:
     def q3_0x8b_set_cpu_max_temperature(s, t): s.g(temp=t)
     def disable_extra_cpu_gpu_voltage(s, x): s.g(extra=not x)
     def q3_0x36_get_current_cpu_voltage(s): return s.v(ler())
-    def q3_0x43_get_core_freq(s, i): return ler()["mhz"]
+    def q3_0x43_get_core_freq(s, i):
+        d = ler(); F.with_name("vezes").write_text(str(n := (int(F.with_name("vezes").read_text()) if F.with_name("vezes").exists() else 0) + 1))
+        return 3600 if M.get("preguica") == i and d["mhz"] > 3600 and n > M.get("depois", 0) else d["mhz"]
 '''
 SYSTEMCTL = f'''#!/bin/bash
 R={R}; echo "$*" >> $R/systemctl.log; L=$R/ligados; mkdir -p $L
@@ -197,7 +199,7 @@ vivo = lambda: json.loads(ler("vivo.json"))["m"]
 
 # ---- Quem pode pedir, e o quê ----
 montar()
-x = Pedido({"op": "ola"}).acabar(); caso("ola diz a versão", x["ok"] and x["versao"] == 8, x)
+x = Pedido({"op": "ola"}).acabar(); caso("ola diz a versão", x["ok"] and x["versao"] == 9, x)
 x = Pedido({"op": "ola"}, uid=1500).acabar(); caso("usuário autorizado passa", x["ok"], x)
 q = Pedido({"op": "swap", "uso": 10}, uid=1501); x = q.acabar(); caso("outro usuário é recusado", not x["ok"] and x["codigo"] == "negado" and ler("proc/sys/vm/swappiness") == "180\n" and "recusado: usuário 1501" in q.diario, (x, q.diario))
 for nome, ruim in {"op que não existe": {"op": "rodar", "comando": "id"}, "campo a mais": {"op": "swap", "uso": 10, "arquivo_de": "/etc/shadow"}, "texto no lugar de número": {"op": "swap", "uso": "10; rm -rf /"},
@@ -378,6 +380,20 @@ caso("CPU: testa, mostra andamento e pergunta", x["t"] == "pergunta" and x["tipo
 y, _ = pedir(op="swap", uso=10); caso("um pedido de cada vez", not y["ok"] and "em andamento" in y["x"], y)
 q.mandar(responder=True); x = q.acabar()
 caso("CPU: manter salva e liga com o PC", x["ok"] and salvo()["cpu"] == {"mhz": 3800, "mv": 1275, "graus": 85} and "frequency = 3800" in ler("etc/bc250-smu-oc.conf") and (R / "ligados/bc250-smu-oc.service").exists() and json.loads(ler("run/cronos/cpu.json"))["mhz"] == 3800, (x, salvo()))
+for i in range(4):
+    for n, v in (("scaling_governor", "powersave"), ("scaling_min_freq", "1400000"), ("scaling_max_freq", "3500000")): (d := R / f"sys/devices/system/cpu/cpu{i}/cpufreq").mkdir(parents=True, exist_ok=True); (d / n).write_text(v)
+freq = lambda n: {ler(f"sys/devices/system/cpu/cpu{i}/cpufreq/{n}") for i in range(4)}
+q = Pedido({"op": "cpu-testar", "mhz": 3600, "mv": 1275, "graus": 90, "minutos": 5}); q.ate("andamento"); g = freq("scaling_governor"), freq("scaling_min_freq"); x = q.ate("pergunta", "fim")
+caso("CPU: no teste, todos os núcleos pedem o máximo", g == ({"performance"}, {"3500000"}), g)
+caso("CPU: fica o tempo escolhido no clock final", x["t"] == "pergunta" and x["duracao"] == 5 and sum("Faltam" in l.get("x", "") for l in q.linhas) >= 20 and any("8 núcleos a 3600 MHz" in l.get("x", "") for l in q.linhas), (x, q.linhas[-3:]))
+caso("CPU: depois do teste, o sistema volta a economizar", freq("scaling_governor") == {"powersave"} and freq("scaling_min_freq") == {"1400000"}, freq("scaling_governor"))
+q.mandar(responder=False); q.acabar()
+(R / "modelo.json").write_text(json.dumps({"preguica": 2}))
+q = Pedido({"op": "cpu-testar", "mhz": 3700, "mv": 1275, "graus": 90}); x = q.ate("pergunta", "fim"); q.s.close(); q.p.wait(30)
+caso("CPU: um núcleo que não acompanha é apontado", any("núcleo 3 caiu para 3600" in l.get("x", "") for l in q.linhas) and placa()["mhz"] == 3800, (x, q.linhas[-6:]))
+(R / "vezes").unlink(); (R / "modelo.json").write_text(json.dumps({"preguica": 5, "depois": 150})); x, l = pedir(op="cpu-testar", mhz=3800, mv=1275, graus=90, minutos=15)
+caso("CPU: falhar no teste longo não salva nada", not x["ok"] and "não no teste de 15 min" in x["x"] and "núcleo 6" in x["x"] and placa()["mhz"] == 3800 and salvo()["cpu"]["mhz"] == 3800, (x, l.linhas[-4:]))
+(R / "modelo.json").unlink()
 q = Pedido({"op": "cpu-testar", "mhz": 4000, "mv": 1275, "graus": 90}); q.ate("pergunta"); q.mandar(responder=False); x = q.acabar()
 caso("CPU: desfazer volta ao salvo", not x["ok"] and placa()["mhz"] == 3800 and salvo()["cpu"]["mhz"] == 3800, (x, placa()))
 q = Pedido({"op": "cpu-testar", "mhz": 4000, "mv": 1275, "graus": 90}); q.ate("andamento"); q.mandar(cancelar=True); x = q.acabar()
@@ -439,18 +455,23 @@ os.remove(R / "governador-quebrado"); x, _ = pedir(op="gpu-clock"); caso("clock:
 (R / "tem-correcao").write_text(""); x, _ = pedir(op="gpu-clock"); caso("clock: corrigido", x["ok"] and ler(CFG).count("fix-freq") == 1 and "fix-freq = true" in ler(CFG), x)
 
 # ---- Instalação ----
-D = T / "origem"; shutil.rmtree(D, ignore_errors=True); shutil.copytree(P, D); shutil.copy(FONTE / "servico/instalar.sh", D)
+D = T / "origem"; shutil.rmtree(D, ignore_errors=True); shutil.copytree(P, D); [shutil.copy(FONTE / "servico" / x, D) for x in ("instalar.sh", "papel.jpg", "papel.js")]
 velho = T / "estado.json"; velho.write_text(json.dumps({"pares": {"0.1.4": "ruim", "../x": "ruim", "1.1.3": "outra"}, "aprovadas": [31, 15, 31, 31], "extra": "x"}))
 inst = lambda *a: subprocess.run(["bash", str(D / "instalar.sh"), *a], env={**AMB, "BASH_ENV": str(T / "env")}, capture_output=True, text=True)
 (T / "env").write_text(f"systemctl() {{ {B}/systemctl \"$@\"; }}\n")
 x = inst("1500", str(velho)); L = R / "usr/local/libexec/cronos"
-caso("instala, e só o administrador pode mudar", x.returncode == 0 and (L / "versao").read_text() == "8\n" and all(f.stat().st_uid == 0 and not f.stat().st_mode & 0o022 for f in [L, *L.rglob("*")]), x.stdout + x.stderr)
+caso("instala, e só o administrador pode mudar", x.returncode == 0 and (L / "versao").read_text() == "9\n" and all(f.stat().st_uid == 0 and not f.stat().st_mode & 0o022 for f in [L, *L.rglob("*")]), x.stdout + x.stderr)
 M = R / "boot/loader/entries"; M.mkdir(parents=True, exist_ok=True); CM = R / "proc/cmdline"; cm0 = CM.read_text() if CM.exists() else None; CM.parent.mkdir(exist_ok=True)
 def boot(cmd):
     for a in ("cronos", "cronos-reserva", "recuperacao"): (M / f"{a}.conf").write_text("title x\noptions  root=UUID=x rw iommu=off usbcore.quirks=a quiet\n")
     CM.write_text(cmd); r = inst("1500"); return r.returncode, [" amd_iommu=off usb" in (M / f"{a}.conf").read_text() for a in ("cronos", "cronos-reserva", "recuperacao")]
 x = boot("iommu=off"); caso("boot: em outra distro, não mexe", x == (0, [False] * 3), x)
-(R / "etc/cronos/instalado").write_text("{}"); x = boot("iommu=off"); caso("boot: corrige só a opção principal, e deixa por onde voltar", x == (0, [True, False, False]), x)
+caso("papel de parede: em outra distro, não mexe", not (R / "usr/share/wallpapers/CronOS").exists())
+OS = R / "etc/os-release"; osr = lambda v: OS.write_text(f'NAME="CronOS"\nPRETTY_NAME="CronOS {v}"\nID=cronos\nVERSION_ID={v}\nBUILD_ID=rolling\n')
+osr("1.0"); (R / "etc/cronos/instalado").write_text("{}"); x = boot("iommu=off"); W = R / "usr/share/wallpapers/CronOS"
+caso("CronOS 1.1: papel de parede e versão", json.loads((W / "metadata.json").read_text())["KPlugin"]["Id"] == "CronOS" and (W / "contents/images/3840x2160.jpg").stat().st_size > 5e5 and "CronOS/" in ler("usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/cronos-papel.js") and OS.read_text() == 'NAME="CronOS"\nPRETTY_NAME="CronOS 1.1"\nID=cronos\nVERSION_ID=1.1\nBUILD_ID=rolling\n', OS.read_text())
+osr("2.0"); inst("1500"); caso("CronOS 1.1: nunca volta a versão", "VERSION_ID=2.0" in OS.read_text()); OS.unlink()
+x = boot("iommu=off"); caso("boot: corrige só a opção principal, e deixa por onde voltar", x == (0, [True, False, False]), x)
 x = boot("rw amd_iommu=off"); caso("boot: já ligou com a correção, corrige as outras", x == (0, [True] * 3), x)
 antes_ = (M / "cronos.conf").read_text(); inst("1500"); caso("boot: de novo, não muda nada", (M / "cronos.conf").read_text() == antes_ and len(list(M.iterdir())) == 3)
 (R / "etc/cronos/instalado").unlink(); CM.write_text(cm0 or "")

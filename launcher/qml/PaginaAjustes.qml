@@ -55,7 +55,7 @@ FocusScope {
     }
     onAtualChanged: entrar()
     onVisibleChanged: { entrar(); if (!visible) indice = -1 }
-    onModoChanged: { rolagem.contentY = 0; if (indice >= 0) indice = proxima(-1, 1) }
+    onModoChanged: { Hardware.observando = visible && (atual === "desempenho" || modo === "medidor"); rolagem.contentY = 0; if (indice >= 0) indice = proxima(-1, 1) }
     function entrar() {
         modo = ""
         caminho = []
@@ -135,7 +135,25 @@ FocusScope {
         pedirMenu(qsTr("Resolução de saída"), qsTr("%1 aceita estas. A automática é a mais nítida.").arg(t.monitor), [{ nome: qsTr("Automática (%1, %2)").arg(t.nativa.replace("x", " x ")).arg(t.proporcao), glifo: t.automatica ? "certo" : "tela", acao: () => t.usar("") }]
             .concat(l.map(r => ({ nome: r.res.replace("x", " x ") + "  ·  " + r.proporcao, glifo: !t.automatica && r.res === t.atual ? "certo" : "tela", acao: () => t.usar(r.res) }))), t.automatica ? 0 : 1 + l.findIndex(r => r.res === t.atual))
     }
-    function imagem() { return resolucao().concat([titulo(qsTr("Nos jogos"))], telaDoJogo(), fsr()) }
+    // ---- Medidor de desempenho ----
+    function medidor() {
+        const sim = !!Ajustes.valor("medidor", false), fps = Quadros.disponivel
+        return [titulo(qsTr("Medidor do CronOS")),
+            liga("medidor", qsTr("Mostrar durante o jogo"), qsTr("Também dá para ligar e desligar no Painel Rápido, com o jogo aberto."), false),
+            lista("medidorLugar", qsTr("Lugar na tela"), "", [["esquerda", qsTr("Em cima, à esquerda")], ["direita", qsTr("Em cima, à direita")], ["embaixo", qsTr("Embaixo, à esquerda")], ["barra", qsTr("Barra no topo")]], "esquerda"),
+            lista("medidorTamanho", qsTr("Tamanho"), "", [[80, qsTr("Pequeno")], [100, qsTr("Médio")], [130, qsTr("Grande")]], 100),
+            lista("medidorFundo", qsTr("Fundo"), "", [[0, qsTr("Sem fundo")], [45, qsTr("Leve")], [75, qsTr("Médio")], [100, qsTr("Cheio")]], 75),
+            titulo(qsTr("O que mostrar")),
+            liga("medeFps", qsTr("FPS"), fps ? "" : qsTr("Só no modo de jogo."), true),
+            liga("medeGpuUso", qsTr("Uso da GPU"), "", true), liga("medeGpuClock", qsTr("Frequência da GPU"), "", true), liga("medeGpuCalor", qsTr("Temperatura da GPU"), "", false),
+            liga("medeCpuUso", qsTr("Uso da CPU"), "", true), liga("medeCpuClock", qsTr("Frequência da CPU"), qsTr("A do núcleo mais rápido no momento."), true), liga("medeCpuCalor", qsTr("Temperatura da CPU"), "", false),
+            liga("medeMemoria", qsTr("Memória"), Hardware.bc250 ? qsTr("Sistema e vídeo somados, porque na BC-250 a memória é uma só. Não conta a swap.") : qsTr("A do sistema e a de vídeo."), true),
+            liga("medeSwap", qsTr("Swap"), qsTr("O que saiu da memória, comprimido (zRAM) ou no disco."), true),
+            liga("medeConsumo", qsTr("Consumo"), Hardware.bc250 ? qsTr("CPU e GPU juntas, em watts, medido pela própria placa.") : qsTr("O da placa de vídeo, em watts. O processador não informa o dele sem administrador."), true),
+            titulo(qsTr("Outro medidor")),
+            lista("mangohud", "MangoHud", qsTr("Roda dentro do jogo, se estiver instalado. Vale para os próximos jogos que abrirem, também os da Steam."), [["", qsTr("Não")], ["fps", qsTr("Só FPS")], ["completo", qsTr("Completo")]], "")]
+    }
+    function imagem() { if (modo === "medidor") return medidor(); return resolucao().concat([titulo(qsTr("Nos jogos"))], telaDoJogo(), fsr()) }
     function telaDoJogo() {
         const gs = Janelas.gamescope, fora = { inativo: !gs, desc: qsTr("Funciona no modo de jogo (Gamescope).") }
         return [
@@ -144,8 +162,7 @@ FocusScope {
             lista("filtro", qsTr("Ampliar jogos em resolução menor"), qsTr("Diminua a resolução dentro do jogo e deixe o FSR ampliar: fica mais rápido e quase igual."),
                   [[0, qsTr("Suave")], [3, "FSR"], [4, "NIS"], [1, qsTr("Pixels nítidos")]], 0, gs ? {} : fora),
             lista("nitidez", qsTr("Nitidez do FSR"), "", [[15, qsTr("Baixa")], [10, qsTr("Média")], [5, qsTr("Alta")], [0, qsTr("Máxima")]], 5, gs && Ajustes.valor("filtro", 0) >= 3 ? {} : { inativo: true }),
-            lista("mangohud", qsTr("Mostrar desempenho durante o jogo"), qsTr("Usa o MangoHud, se estiver instalado. Vale para os próximos jogos que abrirem, também os da Steam."),
-                  [["", qsTr("Não")], ["fps", qsTr("Só FPS")], ["completo", qsTr("Completo")]], "")]
+            { tipo: "acao", nome: qsTr("Desempenho na tela"), glifo: "velocimetro", desc: qsTr("FPS, uso, frequência, memória e consumo por cima do jogo."), valor: Ajustes.valor("medidor", false) ? qsTr("Ligado") : Ajustes.valor("mangohud", "") ? "MangoHud" : qsTr("Desligado"), dica: qsTr("Abrir"), acao: () => irPara("medidor") }]
     }
     function som() {
         const sons = !!Ajustes.valor("sons", true)
@@ -377,10 +394,13 @@ FocusScope {
         l.push({ tipo: "lista", nome: qsTr("Clock máximo"), desc: m > 4000 ? qsTr("Acima de 4000 MHz poucas placas ficam estáveis.") : "", alerta: m > 4000, valor: mhzs.indexOf(m), opcoes: mhzs.map(x => x + " MHz"), escolher: (i) => mudar("cMhz", mhzs[i]) })
         l.push({ tipo: "lista", nome: qsTr("Tensão máxima"), desc: v > 1275 ? qsTr("O recomendado é 1275 mV. Tensão alta desgasta e pode queimar o processador.") : qsTr("O teste para antes de passar deste valor."), alerta: v > 1275, valor: mvs.indexOf(v), opcoes: mvs.map(x => x + " mV"), escolher: (i) => mudar("cMv", mvs[i]) })
         l.push({ tipo: "lista", nome: qsTr("Temperatura máxima"), desc: qsTr("O teste para se chegar nela, e depois a CPU reduz o clock sozinha nesse ponto."), valor: graus.indexOf(g), opcoes: graus.map(x => x + " °C"), escolher: (i) => mudar("cGraus", graus[i]) })
-        const segundos = Math.ceil((m - 3400) / 100) * 11 + 15
-        l.push(botaoAplicar(qsTr("Aplicar clock da CPU"), m !== mhzSalvo || v !== mvSalvo || g !== grausSalvo ? [qsTr("%1 MHz, até %2 mV e %3 graus").arg(m).arg(v).arg(g)] : [], qsTr("Testa antes, em carga máxima."), () =>
-            pedirMenu(qsTr("Testar e aplicar %1 MHz?").arg(m), qsTr("Sobe de 100 em 100 MHz com no máximo %1 mV e %2 graus. Leva até %3 segundos. O PC pode travar durante o teste: feche os jogos e salve o que estiver aberto. Se travar, desligue e ligue.").arg(v).arg(g).arg(segundos), [
-                { nome: qsTr("Agora não"), glifo: "certo" }, { nome: qsTr("Testar e aplicar"), glifo: "velocimetro", acao: () => pedirAjuste({ op: "cpu-testar", mhz: m, mv: v, graus: g }, qsTr("Testando a CPU até %1 MHz").arg(m)) }], 1), p.divergencias.length > 0))
+        const duracoes = [1, 5, 15, 30], iD = Math.max(0, duracoes.indexOf(Ajustes.valor("cpuMinutos", 5)))
+        l.push({ tipo: "lista", nome: qsTr("Duração do teste"), desc: qsTr("Tempo com todos os núcleos no clock máximo, em carga total, depois da subida. Quanto mais longo, mais confiável."), valor: iD, opcoes: duracoes.map(x => qsTr("%1 min").arg(x)), escolher: (i) => Ajustes.definir("cpuMinutos", duracoes[i]) })
+        const minutos = duracoes[iD] + Math.max(1, Math.round((Math.ceil((m - 3400) / 100) * 11 + 15) / 60))
+        const testar = () => pedirMenu(qsTr("Testar e aplicar %1 MHz?").arg(m), qsTr("Sobe de 100 em 100 MHz com no máximo %1 mV e %2 graus. Depois, fica %3 min com todos os núcleos no máximo. Ao todo, uns %4 min. O PC pode travar durante o teste: feche os jogos e salve o que estiver aberto. Se travar, desligue e ligue.").arg(v).arg(g).arg(duracoes[iD]).arg(minutos), [
+                { nome: qsTr("Agora não"), glifo: "certo" }, { nome: qsTr("Testar e aplicar"), glifo: "velocimetro", acao: () => pedirAjuste({ op: "cpu-testar", mhz: m, mv: v, graus: g, minutos: duracoes[iD] }, qsTr("Testando a CPU até %1 MHz").arg(m)) }], 1)
+        l.push(botaoAplicar(qsTr("Aplicar clock da CPU"), m !== mhzSalvo || v !== mvSalvo || g !== grausSalvo ? [qsTr("%1 MHz, até %2 mV e %3 graus").arg(m).arg(v).arg(g)] : [], qsTr("Testa antes, em carga máxima."), testar, p.divergencias.length > 0))
+        if (a.mhz && m === mhzSalvo && v === mvSalvo && g === grausSalvo && !Ajudante.ocupado) l.push({ tipo: "acao", nome: qsTr("Testar de novo"), glifo: "velocimetro", desc: qsTr("Repete o teste em %1 MHz, com a duração escolhida.").arg(m), acao: testar })
         if (a.mhz) l.push({ tipo: "acao", nome: qsTr("Voltar a CPU ao padrão de fábrica"), glifo: "atualizar", desc: qsTr("Tira o ajuste agora e ao ligar o PC, mesmo se ele foi feito em outro programa."), acao: () => pedirAjuste({ op: "cpu-fabrica" }, qsTr("Voltando a CPU ao padrão de fábrica")) })
         return l
     }
@@ -422,6 +442,8 @@ FocusScope {
             desc: Executor.ativo ? qsTr("Feche o jogo para mudar.") : cs[iC] === "zstd" ? qsTr("Cabe mais na memória, e a volta demora um pouco mais. Bom se você deixa muita coisa aberta.") : qsTr("Devolve a memória mais rápido, com menos chance de engasgo. O melhor para a maioria dos jogos.") })
         l.push({ tipo: "lista", nome: qsTr("Arquivo de swap no disco"), desc: qsTr("Folga extra para jogos que usam muita memória. É bem mais lento que a RAM e ocupa esse espaço no disco."), valor: iA, opcoes: arqs.map(x => x ? x + " GB" : qsTr("Nenhum")), escolher: (i) => mudar("swArquivo", arqs[i]) })
         l.push({ tipo: "lista", nome: qsTr("Quando usar a swap"), desc: qsTr("Com memória compactada, 150 costuma dar mais folga aos jogos. Só com arquivo no disco, prefira 10 ou 60."), valor: iU, opcoes: [qsTr("Só no limite (10)"), qsTr("Padrão (60)"), qsTr("Cedo (100)"), qsTr("Bem cedo (150)"), qsTr("O quanto antes (180)")], escolher: (i) => mudar("swUso", usos[i]) })
+        if (Enxuto.pode) l.push(liga("enxuto", qsTr("Guardar o launcher durante o jogo"), qsTr("Com o jogo na tela, o launcher vai para a memória compactada. O controle e o medidor continuam, e o resto volta ao ser usado.")
+            + (Enxuto.medida.guardado ? " " + qsTr("Na última vez: %1 MB guardados, %2 MB em uso.").arg(Math.round(Enxuto.medida.guardado / 1048576)).arg(Math.round(Enxuto.medida.agora / 1048576)) : ""), true))
         const a = iA !== aqui.a ? arqs[iA] : -1, z = iZ !== aqui.z ? zs[iZ] : -1, u = iU !== aqui.u ? usos[iU] : -1, co = cs.length > 1 && iZ > 0 && cs[iC] !== m.compressao ? cs[iC] : ""
         const falta = (z >= 0 ? [z ? qsTr("memória compactada em %1%").arg(z) : qsTr("desligar a memória compactada")] : []).concat(a >= 0 ? [a ? qsTr("arquivo de %1 GB").arg(a) : qsTr("remover o arquivo")] : [], u >= 0 ? [qsTr("uso em %1").arg(u)] : [], co ? [qsTr("compactação %1").arg(co)] : [])
         l.push(botaoAplicar(qsTr("Aplicar configurações de swap"), falta, "", () => enviar(a, z, u, co), m.divergencias.length > 0))
@@ -750,6 +772,16 @@ FocusScope {
             x: 14; y: 12; width: rolagem.width - 34; spacing: 14
             PainelSensores { visible: raiz.atual === "desempenho"; width: parent.width }
             PainelConsumo { visible: raiz.atual === "desempenho"; width: parent.width }
+            Item {
+                visible: raiz.atual === "imagem" && raiz.modo === "medidor"
+                width: parent.width; height: amostra.height * amostra.scale
+                Medidor {
+                    id: amostra
+                    readonly property real quero: { Ajustes.revisao; return Ajustes.valor("medidorTamanho", 100) / 100 }
+                    scale: Math.min(quero, parent.width / width); transformOrigin: Item.TopLeft
+                    comFps: true; fps: 60
+                }
+            }
             PainelArmazenamento { id: painelDisco; visible: raiz.atual === "armazenamento" && !raiz.modo; width: parent.width }
         }
         Column {

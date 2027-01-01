@@ -128,7 +128,7 @@ rm -rf $T/iso-trabalho
 
 etapa "6 de 6: guardando a ISO"
 iso=$(ls $T/saida/*.iso)
-cp "$iso" $P/CronOS-1.0.iso.parte && mv $P/CronOS-1.0.iso.parte $P/CronOS-1.0.iso
+cp "$iso" $P/CronOS-1.1.iso.parte && mv $P/CronOS-1.1.iso.parte $P/CronOS-1.1.iso
 rm "$iso"
-(cd $P && sha256sum CronOS-1.0.iso > CronOS-1.0.sha256)
-echo "Pronto: CronOS-1.0.iso, $(du -h $P/CronOS-1.0.iso | cut -f1)"
+(cd $P && sha256sum CronOS-1.1.iso > CronOS-1.1.sha256)
+echo "Pronto: CronOS-1.1.iso, $(du -h $P/CronOS-1.1.iso | cut -f1)"

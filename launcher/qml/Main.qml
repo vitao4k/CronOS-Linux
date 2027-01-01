@@ -146,18 +146,18 @@ Window {
         function donoDaFrente() {
             const p = Janelas.naFrente()
             const a = Aplicativos.donoDaJanela(p, Janelas.classes())
-            return a.id ? a : Janelas.cego && !p && !janela.active && !Executor.ativo ? Aplicativos.maisNovo() : ({})
+            return a.id ? a : Janelas.cego && !p && !Janelas.launcherAtivo && !Executor.ativo ? Aplicativos.maisNovo() : ({})
         }
 
         // ---- Janelas temporárias: B ou Esc fecham, e nada fica em segundo plano ----
         property var temporarias: ({})                  // id do programa -> true
         property real instalando: 0
-        readonly property bool temporariaNaFrente: !janela.active && !!appNaFrente.id && !!temporarias[appNaFrente.id]
+        readonly property bool temporariaNaFrente: !Janelas.launcherAtivo && !!appNaFrente.id && !!temporarias[appNaFrente.id]
         readonly property bool janelaWeb: Entrada.loja !== "" || Site.aberto
         readonly property bool tecladoWeb: janelaWeb && (Entrada.teclado || Site.teclado)      // o teclado dentro da janela de login ou de sites
         // A janela da frente não é a do próprio programa: pode ser um jogo aberto por dentro dele, que precisa do controle.
         property bool janelaAlheia: false
-        readonly property bool comoMouse: !janela.active && !painel && (janelaWeb || Aplicativos.usaMouse(appNaFrente) && !(janelaAlheia && appNaFrente.id === "recomplauncher"))
+        readonly property bool comoMouse: !Janelas.launcherAtivo && !painel && (janelaWeb || Aplicativos.usaMouse(appNaFrente) && !(janelaAlheia && appNaFrente.id === "recomplauncher"))
         function marcarTemporaria(id, sim) { const t = Object.assign({}, temporarias); if (sim) t[id] = true; else delete t[id]; temporarias = t }
         function abrirSteam(url, instalar) {
             instalando = instalar ? Date.now() : 0
@@ -190,7 +190,7 @@ Window {
         // Segurar B em um programa. Pede com educação, como o X da janela: se houver algo por salvar, ele pergunta e continua aberto.
         function fecharDaFrente() {
             const a = appNaFrente
-            if (!a.id || janela.active) return
+            if (!a.id || Janelas.launcherAtivo) return
             fecharFlutuante()
             const pids = Aplicativos.pids(a.id)
             if (a.id === "steam" || !Janelas.fecharDe(pids, a.classes || [])) { fecharApp(a); Janelas.mostrarLauncher(); return }
@@ -248,7 +248,7 @@ Window {
             // Antes de fechar a dica: ao sumir, ela passa um instante como a janela da frente.
             const dono = donoDaFrente()
             fecharFlutuante()
-            const naFrente = janela.visible && janela.active
+            const naFrente = Janelas.launcherAtivo
             if (naFrente) { if (longo) abrirEnergia(); else if (Executor.ativo && segundoPlano) voltarAoJogo(); return }
             if (!longo && Steam.aberta) return
             const app = dono.id ? dono : donoDaFrente()
@@ -282,7 +282,7 @@ Window {
     // Só com o jogo na tela. Quem sai dele para usar outra coisa encontra tudo funcionando.
     property bool outroNaFrente: false
     readonly property bool jogoNaTela: Executor.estado === "rodando" && Janelas.escondido && !sessao.painel && !outroNaFrente
-    onJogoNaTelaChanged: Otimizacao.situacao(Executor.ativo, jogoNaTela)
+    onJogoNaTelaChanged: { Otimizacao.situacao(Executor.ativo, jogoNaTela); Enxuto.situacao(jogoNaTela, !!Ajustes.valor("enxuto", true)) }
     Connections { target: Executor; function onMudou() { Otimizacao.situacao(Executor.ativo, janela.jogoNaTela) } function onJogoExterno() { sessao.fecharParaOJogo({ origem: "steam" }) } }
     Connections {
         target: Janelas
@@ -317,7 +317,7 @@ Window {
         id: chamarSteam
         property int vezes: 0
         interval: 1500; repeat: true
-        onTriggered: if (++vezes > 24 || !janela.active || !sessao.temporarias.steam || (Steam.aberta && Janelas.trazer(Aplicativos.pids("steam")))) stop()
+        onTriggered: if (++vezes > 24 || !Janelas.launcherAtivo || !sessao.temporarias.steam || (Steam.aberta && Janelas.trazer(Aplicativos.pids("steam")))) stop()
     }
     // A Steam guarda como foi usada da última vez, e pode insistir na tela cheia dela. Aqui ela é sempre uma janela.
     Timer {
@@ -329,7 +329,7 @@ Window {
     }
     Connections {
         target: Janelas
-        function onAtalho() { sessao.guia(!janela.active) }
+        function onAtalho() { sessao.guia(!Janelas.launcherAtivo) }
         function onEscapou() { sessao.fecharTemporaria() }
     }
     Connections {
@@ -354,7 +354,7 @@ Window {
     // O jogo tomou a frente: espera firmar e tira o launcher da memória.
     Timer {
         interval: 2500
-        running: Executor.estado === "rodando" && janela.visible && !janela.active && !sessao.painel && !sessao.segundoPlano
+        running: Executor.estado === "rodando" && janela.visible && !Janelas.launcherAtivo && !sessao.painel && !sessao.segundoPlano
         repeat: true
         // Quem está na frente pode ser um aplicativo aberto antes: aí ainda não é a vez do jogo.
         onTriggered: if (!Aplicativos.dono(Janelas.naFrente()).id) sessao.sumir()
@@ -374,7 +374,7 @@ Window {
     Binding {
         target: Controle; property: "exclusivo"
         value: sessao.comoMouse && !sessao.janelaAlheia     // a Steam, o RecompLauncher e outros também leem o controle: cada botão faria duas coisas
-            || Executor.ativo && (sessao.painel || (janela.active && (sessao.jogoVisto || sessao.segundoPlano)))
+            || Executor.ativo && (sessao.painel || (Janelas.launcherAtivo && (sessao.jogoVisto || sessao.segundoPlano)))
     }
 
     // Controle como mouse: no login das lojas e em aplicativos que não entendem controle.
@@ -382,7 +382,7 @@ Window {
         id: olhar
         property string visto
         interval: 900; repeat: true; triggeredOnStart: true
-        running: !janela.active && !sessao.painel
+        running: !Janelas.launcherAtivo && !sessao.painel
         onRunningChanged: { visto = ""; if (!running) sessao.appNaFrente = ({}) }
         readonly property string deQuem: sessao.appNaFrente.id || ""
         onDeQuemChanged: if (!deQuem) Janelas.esticar(true)
@@ -408,7 +408,7 @@ Window {
         target: Controle; property: "mouse"
         value: sessao.comoMouse && !flutuante.teclado && !sessao.tecladoWeb
     }
-    Binding { target: Controle; property: "desviar"; value: sessao.tecladoWeb && !janela.active }
+    Binding { target: Controle; property: "desviar"; value: sessao.tecladoWeb && !Janelas.launcherAtivo }
     Binding { target: Controle; property: "bSegura"; value: !sessao.temporariaNaFrente && !sessao.janelaWeb }
     Binding { target: Controle; property: "velocidade"; value: { Ajustes.revisao; return Ajustes.valor("velocidadeMouse", 750) } }
     Binding { target: Controle; property: "bFecha"; value: sessao.temporariaNaFrente && !sessao.janelaWeb }
@@ -438,10 +438,22 @@ Window {
         sourceComponent: TecladoFlutuante { transientParent: null; dica: true; bFecha: sessao.temporariaNaFrente }
         onLoaded: Janelas.abrirPorCima(item)
         function sumir() { if (item) Janelas.fecharPorCima(item); active = false }
-        onQuerChanged: if (quer) volta.restart(); else if (flutuante.active || calor.quer || sessao.painel || janela.active) { volta.stop(); sumir() } else volta.restart()
+        onQuerChanged: if (quer) volta.restart(); else if (flutuante.active || calor.quer || sessao.painel || Janelas.launcherAtivo) { volta.stop(); sumir() } else volta.restart()
     }
     // Trocar de janela dentro do programa muda a resposta por um instante: só vale o que firmar.
     Timer { id: volta; interval: 500; onTriggered: if (!dica.quer) dica.sumir(); else dica.active = true }
+
+    // ---- Medidor de desempenho, por cima do jogo ----
+    Loader {
+        id: medidor
+        readonly property bool quer: { Ajustes.revisao; return janela.jogoNaTela && !!Ajustes.valor("medidor", false) }
+        active: false
+        sourceComponent: JanelaMedidor { transientParent: null }
+        onLoaded: Janelas.abrirMedidor(item)
+        // No primeiro segundo, o jogo e as outras janelas ainda estão trocando de lugar.
+        onQuerChanged: { Hardware.noJogo = quer; Quadros.medindo = quer && Quadros.disponivel; if (quer) apareceMedidor.restart(); else { apareceMedidor.stop(); if (item) Janelas.fecharPorCima(item); active = false } }
+    }
+    Timer { id: apareceMedidor; interval: 1000; onTriggered: medidor.active = medidor.quer }
 
     // ---- Temperatura: uma caixa por cima de tudo, sem tirar o controle do jogo ----
     Loader {

@@ -15,7 +15,7 @@
 set -uo pipefail
 AQUI=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 cd "$AQUI" || exit 1
-IMG="$AQUI/trabalho.img" M=/run/cronos-iso ISO="$AQUI/CronOS-1.0.iso"
+IMG="$AQUI/trabalho.img" M=/run/cronos-iso ISO="$AQUI/CronOS-1.1.iso"
 TAMANHO_GB=30 BASE=docker.io/cachyos/cachyos-v3:latest
 azul() { printf '\033[1;36m%s\033[0m\n' "$*"; }
 parar() { printf '\n\033[1;31mPAREI: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -70,7 +70,7 @@ montar() {
         "$BASE" bash /projeto/dentro/montar.sh 2>&1 | tee "$AQUI/montagem.log"
     local saida=${PIPESTATUS[0]}
     kill "$acordado" 2>/dev/null
-    sudo chown "$(id -u):$(id -g)" "$ISO" "$AQUI/versoes-bc250.txt" "$AQUI/CronOS-1.0.sha256" 2>/dev/null
+    sudo chown "$(id -u):$(id -g)" "$ISO" "$AQUI/versoes-bc250.txt" "$AQUI/CronOS-1.1.sha256" 2>/dev/null
     [ "$saida" = 0 ] && [ -s "$ISO" ] || parar "a montagem não terminou. Me mande o arquivo montagem.log. O que já foi baixado será aproveitado."
     completa || parar "a ISO saiu incompleta. Me mande o arquivo montagem.log."
     azul "ISO pronta em $(((SECONDS - antes) / 60)) min: $ISO"
@@ -165,6 +165,6 @@ case ${1:-} in
         completa || parar "a ISO saiu incompleta. Rode: bash cronos.sh montar"
         exec bash "$AQUI/dentro/ssd.sh" preparar "$AQUI" "$ISO" ;;
     desfazer) exec bash "$AQUI/dentro/ssd.sh" desfazer "$AQUI" ;;
-    limpar) desmontar; rm -f "$IMG" "$IMG.novo" CronOS-1.0.iso.parte && azul "Pronto. A ISO continua aqui." ;;
+    limpar) desmontar; rm -f "$IMG" "$IMG.novo" CronOS-1.1.iso.parte && azul "Pronto. A ISO continua aqui." ;;
     *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -36,12 +36,14 @@ Window {
     // O que mais está aberto, para trocar direto por aqui.
     readonly property var outros: (app && Executor.ativo ? [{ nome: qsTr("Ir para %1").arg(Executor.atual.nome), glifo: "controle", f: () => irParaJogo() }] : [])
         .concat(Aplicativos.abertos.filter(a => !(app && a.id === item.id)).slice(0, 4).map(a => ({ nome: qsTr("Ir para %1").arg(a.nome), glifo: "janela", f: () => irParaApp(a.id) })))
+    readonly property bool medidor: { Ajustes.revisao; return !!Ajustes.valor("medidor", false) }
     readonly property var opcoes: confirmando
         ? [{ nome: app ? qsTr("Continuar usando") : qsTr("Continuar jogando"), glifo: "jogar", f: () => { pergunta = ""; indice = 0; voltar() } },
            { nome: nomesDaPergunta[pergunta], glifo: "sair", perigo: true, f: () => pergunta === "fechar" ? encerrar() : energia(pergunta) }]
         : [{ nome: app ? qsTr("Voltar ao aplicativo") : qsTr("Voltar ao jogo"), glifo: "jogar", f: () => voltar() }]
             .concat(outros, [{ nome: qsTr("Ir para o início"), glifo: "inicio", f: () => inicio() }],
                     app && Controle.conectado ? [{ nome: qsTr("Teclado na tela"), glifo: "maiuscula", f: () => teclado() }] : [],
+                    app ? [] : [{ nome: medidor ? qsTr("Esconder o desempenho") : qsTr("Mostrar o desempenho"), glifo: "velocimetro", f: () => { Ajustes.definir("medidor", !medidor); voltar() } }],
                     [{ nome: app ? qsTr("Fechar o aplicativo") : qsTr("Fechar o jogo"), glifo: "sair", perigo: true, f: () => perguntar("fechar") }])
     // Se outra janela roubar a frente, o painel não pode ficar preso na tela.
     onActiveChanged: if (!active && visible) sumiu.restart(); else sumiu.stop()

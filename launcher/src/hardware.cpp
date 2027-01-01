@@ -68,10 +68,26 @@ void Hardware::procurarSensores()
 
 void Hardware::observar(bool sim)
 {
-    if (sim == observando()) return;
-    if (sim) { m_cpuTotal = 0; m_logicos.clear(); medir(); m_relogio.start(); }
-    else m_relogio.stop();
+    if (sim == m_observando) return;
+    m_observando = sim;
+    ligarRelogio();
     emit observandoMudou();
+}
+
+void Hardware::definirNoJogo(bool sim)
+{
+    if (sim == m_noJogo) return;
+    m_noJogo = sim;
+    ligarRelogio();
+    emit observandoMudou();
+}
+
+void Hardware::ligarRelogio()
+{
+    const bool quer = m_observando || m_noJogo;
+    if (quer == m_relogio.isActive()) return;
+    if (quer) { m_cpuTotal = 0; m_logicos.clear(); medir(); m_relogio.start(); }
+    else m_relogio.stop();
 }
 
 int Hardware::temperaturaGpu() const
@@ -176,12 +192,21 @@ void Hardware::medir()
         m_cpuParado = parado;
     }
     medirNucleos(l);
-    double total = 0, livre = 0;
+    double total = 0, livre = 0, troca = 0, trocaLivre = 0;
     for (const QByteArray &x : ler("/proc/meminfo").split('\n')) {
         if (x.startsWith("MemTotal:")) total = x.simplified().split(' ').value(1).toDouble() * 1024;
         if (x.startsWith("MemAvailable:")) livre = x.simplified().split(' ').value(1).toDouble() * 1024;
+        if (x.startsWith("SwapTotal:")) troca = x.simplified().split(' ').value(1).toDouble() * 1024;
+        if (x.startsWith("SwapFree:")) trocaLivre = x.simplified().split(' ').value(1).toDouble() * 1024;
     }
     if (total > 0) { l["memTotal"] = total; l["memUsada"] = total - livre; }
+    if (troca > 0) { l["swapTotal"] = troca; l["swapUsada"] = troca - trocaLivre; }
+    // Na BC-250 a memória é uma só: a parte entregue ao vídeo ao ligar fica fora do MemTotal, e o que o vídeo pega além
+    // dela já está no que o sistema conta como usado.
+    if (m_bc250 && total > 0 && l.contains("vramTotal")) {
+        l["unificadaTotal"] = total + l["vramTotal"].toDouble();
+        l["unificadaUsada"] = total - livre + std::max(0.0, l["vramUsada"].toDouble());
+    }
     QVariantList v;
     for (const QString &f : std::as_const(m_ventoinhas)) if (const double r = numero(f); r > 0) v << r;
     l["ventoinhas"] = v;

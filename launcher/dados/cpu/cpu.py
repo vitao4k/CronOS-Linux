@@ -6,7 +6,8 @@ caminho do bc250-detect: sobe de 100 em 100 MHz, com o processador em carga máx
 sempre que ela passaria do limite escolhido. A diferença é que aqui a temperatura, a tensão e as contas feitas
 pelo processador são conferidas durante todo o passo, e não só no fim.
 
-  cpu.py testar MHZ MV GRAUS     testa e, se você confirmar, usa sempre que o PC ligar
+  cpu.py testar MHZ MV GRAUS [MINUTOS]   testa e, se você confirmar, usa sempre que o PC ligar. Depois da subida, fica
+                                 MINUTOS em carga máxima no clock escolhido (1, se não disser)
   cpu.py reaplicar               aplica de novo o que está salvo (depois de um desligamento repentino, por exemplo)
   cpu.py fabrica                 volta aos valores de fábrica e deixa de ligar com o PC
   cpu.py ligar | desligar        usados pelo serviço, ao ligar e ao desligar o PC
@@ -29,7 +30,7 @@ AQUI = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
 FABRICA, PASSO = 3500, 100
-MHZ, MV, GRAUS, ESCALA = (3500, 4200), (950, 1300), (70, 90), (-50, 0)
+MHZ, MV, GRAUS, ESCALA, MINUTOS = (3500, 4200), (950, 1300), (70, 90), (-50, 0), (1, 30)
 SEGUNDOS = float(os.environ.get("CRONOS_CPU_SEGUNDOS", "10"))     # carga em cada passo; menor só nos testes
 RAIZ = pathlib.Path(os.environ.get("CRONOS_CPU_RAIZ", "/"))       # outra pasta no lugar de "/", nos testes
 
@@ -152,10 +153,40 @@ def previsao(mhz, escala):
     return 0.0003 * mhz * mhz + (-1.519 + escala * 0.004325) * mhz + 2800.0 - escala * 10.0
 
 
+@contextlib.contextmanager
+def no_maximo():
+    """Enquanto o teste roda, o sistema pede o clock mais alto em todos os núcleos. No fim, volta a ser como era."""
+    antes = []
+    for p in sorted(glob.glob(str(RAIZ / "sys/devices/system/cpu/cpu[0-9]*/cpufreq"))):
+        pasta = pathlib.Path(p)
+        for arquivo, novo in (("scaling_governor", "performance"), ("scaling_min_freq", None)):
+            with contextlib.suppress(OSError):
+                era = (pasta / arquivo).read_text().strip()
+                valor = novo or (pasta / "scaling_max_freq").read_text().strip()
+                if era != valor:
+                    (pasta / arquivo).write_text(valor)
+                    antes.append((pasta / arquivo, era))
+    try:
+        yield
+    finally:
+        for arquivo, era in reversed(antes):
+            with contextlib.suppress(OSError):
+                arquivo.write_text(era)
+
+
 # ---- Teste ----
-def passo(placa, carga, termometro, mhz, escala, mv_max, graus, nucleos, parte=(0, 1)):
-    """Um clock, uma curva. Devolve (motivo, mV, graus); motivo vazio = passou."""
+def relogio(s):
+    s = max(0, round(s))
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def passo(placa, carga, termometro, mhz, escala, mv_max, graus, nucleos, parte=(0, 1), segundos=None):
+    """Um clock, uma curva. Devolve (motivo, mV, graus); motivo vazio = passou. parte: segundos já feitos, e o total do teste.
+    segundos: a permanência no clock final, depois da subida. Todos os núcleos ligados precisam ficar no clock pedido."""
+    firme = segundos is not None
+    segundos = segundos or SEGUNDOS
     placa.aplicar(mhz, escala)
+    placa.baixo = None
     carga.ligar()
     pior_mv = quente = 0
     try:
@@ -163,24 +194,34 @@ def passo(placa, carga, termometro, mhz, escala, mv_max, graus, nucleos, parte=(
         pior_mv = placa.tensao()
         if pior_mv > mv_max:
             return "tensao", pior_mv, 0
-        fim = time.monotonic() + SEGUNDOS
-        anotar(f"TESTANDO {mhz} {pior_mv}")
-        dizer(f"  {mhz} MHz com {pior_mv} mV ... ", "")
+        fim = time.monotonic() + segundos
+        anotar(f"{'MANTENDO' if firme else 'TESTANDO'} {mhz} {pior_mv}")
+        dizer(f"  {mhz} MHz por {relogio(segundos)} ... " if firme else f"  {mhz} MHz com {pior_mv} mV ... ", "")
+        abaixo, vezes = [0] * len(nucleos), 0
         while time.monotonic() < fim:
             time.sleep(min(0.5, SEGUNDOS / 4))
+            clocks = placa.clocks()
+            vezes += 1
+            for i, (ligado, c) in enumerate(zip(nucleos, clocks)):
+                # Só conta se durar: uma leitura baixa sozinha é oscilação. Três seguidas já não são.
+                abaixo[i] = abaixo[i] + 1 if ligado and c < mhz - 50 else 0
+                if abaixo[i] >= (3 if time.monotonic() < fim else min(2, vezes)):
+                    placa.baixo = (i + 1, c)
+                    return "lento", pior_mv, quente
             pior_mv = max(pior_mv, placa.tensao())
             if termometro:
                 quente = max(quente, round(int(termometro.read_text()) / 1000))
             feito, total = parte
-            sinal(pct=round(100 * (feito + 1 - max(0.0, fim - time.monotonic()) / SEGUNDOS) / total), texto=f"{mhz} MHz  •  {pior_mv} mV" + (f"  •  {quente} graus" if quente else ""))
+            falta = max(0.0, fim - time.monotonic())
+            agora = [c for ligado, c in zip(nucleos, clocks) if ligado]
+            sinal(pct=min(100, round(100 * (feito + segundos - falta) / total)),
+                  texto=(f"Faltam {relogio(falta)}  •  " if firme else "") + f"{len(agora)} núcleos a {min(agora)} MHz  •  {pior_mv} mV" + (f"  •  {quente} graus" if quente else ""))
             if carga.errou():
                 return "conta", pior_mv, quente
             if pior_mv > mv_max + 6:      # um degrau de folga: a leitura oscila
                 return "tensao", pior_mv, quente
             if quente >= graus:
                 return "calor", pior_mv, quente
-        if any(ligado and c < mhz - 50 for ligado, c in zip(nucleos, placa.clocks())):
-            return "lento", pior_mv, quente
         return "", pior_mv, quente
     finally:
         carga.desligar()
@@ -200,15 +241,37 @@ def nucleos_ligados(placa, carga):
     return l
 
 
-def procurar(placa, carga, termometro, alvo, mv_max, graus):
+def explicar(placa, motivo, quente):
+    if motivo == "lento" and placa.baixo:
+        return f"o núcleo {placa.baixo[0]} caiu para {placa.baixo[1]} MHz sozinho (calor ou energia no limite)."
+    return {"calor": f"chegou a {quente} graus.", "conta": "o processador errou uma conta.", "tensao": "a tensão passou do limite.",
+            "lento": "o clock caiu sozinho (calor ou energia no limite)."}[motivo]
+
+
+def manter(placa, carga, termometro, bom, mv_max, graus, minutos, subida):
+    """O teste longo, no clock que passou. Devolve o ponto com as medidas novas."""
+    mhz, escala, mv, quente = bom
+    segundos = minutos * 6 * SEGUNDOS           # 60 segundos por minuto; menos só nos testes
+    motivo, mv2, quente2 = passo(placa, carga, termometro, mhz, escala, mv_max, graus, placa.nucleos, (subida, subida + segundos), segundos)
+    if motivo:
+        anotar(f"PAROU {motivo} {mhz} {quente2}")
+        texto = explicar(placa, motivo, quente2)
+        dizer("parei: " + texto)
+        raise Parar(f"{mhz} MHz passou na subida, mas não no teste de {minutos} min: {texto} Tente um clock menor. Nada mudou.")
+    anotar(f"MANTEVE {mhz} {minutos} {mv2} {quente2}")
+    dizer(f"passou, {quente2} graus.")
+    return mhz, escala, max(mv, mv2), max(quente, quente2)
+
+
+def procurar(placa, carga, termometro, alvo, mv_max, graus, minutos=0):
     """Sobe até o alvo. Devolve o último ponto que passou: (MHz, escala, mV, graus), ou None."""
     placa.limitar(graus)
-    nucleos = nucleos_ligados(placa, carga)
+    nucleos = placa.nucleos = nucleos_ligados(placa, carga)
     bom = None
     mhz, escala = FABRICA + alvo % PASSO, 0
-    inicio, total = mhz, (alvo - mhz) // PASSO + 1
+    inicio, total = mhz, ((alvo - mhz) // PASSO + 1) * SEGUNDOS + minutos * 6 * SEGUNDOS
     while True:
-        motivo, mv, quente = passo(placa, carga, termometro, mhz, escala, mv_max, graus, nucleos, ((mhz - inicio) // PASSO, total))
+        motivo, mv, quente = passo(placa, carga, termometro, mhz, escala, mv_max, graus, nucleos, ((mhz - inicio) // PASSO * SEGUNDOS, total))
         if motivo == "tensao":
             if quente:                    # já estava no meio do passo
                 dizer("tensão alta demais, vou baixar a curva.")
@@ -220,8 +283,7 @@ def procurar(placa, carga, termometro, alvo, mv_max, graus):
             continue
         if motivo:
             anotar(f"PAROU {motivo} {mhz} {quente}")
-            dizer({"calor": f"parei: chegou a {quente} graus.", "conta": "parei: o processador errou uma conta.",
-                   "lento": "parei: o clock caiu sozinho (calor ou energia no limite)."}[motivo])
+            dizer("parei: " + explicar(placa, motivo, quente))
             return bom
         bom = (mhz, escala, mv, quente)
         anotar(f"PASSOU {mhz} {mv} {quente}")
@@ -366,8 +428,8 @@ def voltar(placa, antes):
         anotar_agora(FABRICA)
 
 
-def testar(alvo, mv_max, graus):
-    for v, (a, b), nome in ((alvo, MHZ, "O clock"), (mv_max, MV, "A tensão"), (graus, GRAUS, "A temperatura")):
+def testar(alvo, mv_max, graus, minutos=1):
+    for v, (a, b), nome in ((alvo, MHZ, "O clock"), (mv_max, MV, "A tensão"), (graus, GRAUS, "A temperatura"), (minutos, MINUTOS, "A duração")):
         if not a <= v <= b:
             raise Parar(f"{nome} precisa ficar entre {a} e {b}.")
     # Com o ajuste suspenso, o que vale agora é o de fábrica: é para ele que se volta.
@@ -378,18 +440,20 @@ def testar(alvo, mv_max, graus):
     carga = Carga()
     anotar(f"INICIO {boot()} {alvo} {mv_max} {graus}")
     dizer(f"Testando a CPU até {alvo} MHz, no máximo {mv_max} mV e {graus} graus.")
-    dizer(f"São {SEGUNDOS:.0f} segundos em carga máxima por passo. Se o PC travar, desligue e ligue: nada fica salvo.")
+    dizer(f"São {SEGUNDOS:.0f} segundos em carga máxima por passo, e {minutos} min no último. Se o PC travar, desligue e ligue: nada fica salvo.")
     dizer()
-    with exclusivo():
+    with exclusivo(), no_maximo():
         placa = Placa()
-        bom = None
+        bom = passou = None
         try:
-            bom = procurar(placa, carga, termometro, alvo, mv_max, graus)
+            bom = procurar(placa, carga, termometro, alvo, mv_max, graus, minutos)
             if bom:
+                bom = manter(placa, carga, termometro, bom, mv_max, graus, minutos, ((bom[0] - FABRICA) // PASSO + 1) * SEGUNDOS)
                 placa.aplicar(bom[0], bom[1])
+                passou = True
         finally:
             carga.desligar()
-            if not bom:
+            if not passou:
                 voltar(placa, antes)
     if not bom:
         anotar("FIM nada")
@@ -402,7 +466,7 @@ def testar(alvo, mv_max, graus):
     dizer(f"Resultado: {bom[0]} MHz com {bom[2]} mV, chegando a {bom[3]} graus.")
     resposta = ""
     try:
-        resposta = perguntar(alvo, bom)
+        resposta = perguntar(alvo, bom, minutos)
     finally:
         if resposta != "SIM":
             with exclusivo():
@@ -418,9 +482,9 @@ def testar(alvo, mv_max, graus):
     return 0
 
 
-def perguntar(alvo, bom):
+def perguntar(alvo, bom, minutos=1):
     if PELO_SERVICO:
-        sinal(pergunta={"tipo": "cpu", "alvo": alvo, "mhz": bom[0], "mv": bom[2], "graus": bom[3], "minutos": 60})
+        sinal(pergunta={"tipo": "cpu", "alvo": alvo, "mhz": bom[0], "mv": bom[2], "graus": bom[3], "duracao": minutos, "minutos": 60})
         pronto, _, _ = select.select([sys.stdin], [], [], 3600)
         return sys.stdin.readline().strip().upper() if pronto else ""
     dizer("Já está valendo, mas só até reiniciar. Este teste é curto: vá jogar algo pesado por alguns minutos e volte aqui.")
@@ -504,7 +568,7 @@ def main(a):
         return desligar()
     if not eh_bc250():
         raise Parar("Este computador não é uma BC-250. Nada foi mudado.")
-    if a[:1] == ["testar"] and len(a) == 4 and all(x.isdigit() for x in a[1:]):
+    if a[:1] == ["testar"] and len(a) in (4, 5) and all(x.isdigit() for x in a[1:]):
         return testar(*map(int, a[1:]))
     if a == ["fabrica"]:
         return fabrica()

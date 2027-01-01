@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(cronos-launcher VERSION 1.4.2 LANGUAGES CXX)
+project(cronos-launcher VERSION 1.5.0 LANGUAGES CXX)
 
 # O nome do sistema fica SÓ aqui. Para trocar: cmake -DNOME_SISTEMA="Outro Nome" ...
 set(NOME_SISTEMA "CronOS" CACHE STRING "Nome mostrado na interface")
@@ -33,6 +33,9 @@ qt_add_library(cronos_nucleo STATIC
   src/capas.h src/capas.cpp
   src/conexoes.h src/conexoes.cpp
   src/consumo.h src/consumo.cpp
+  src/quadros.h src/quadros.cpp
+  src/enxuto.h src/enxuto.cpp
+  src/desinstalador.h src/desinstalador.cpp
   src/atualizador.h src/atualizador.cpp src/temperatura.h src/temperatura.cpp
   src/controle.h src/controle.cpp src/cursor.h src/cursor.cpp src/fundos.h src/fundos.cpp
   src/despedida.h src/despedida.cpp
@@ -74,7 +77,7 @@ qt_add_library(cronos_nucleo STATIC
 file(GLOB BIBLIOTECA_CPU RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS dados/cpu/bc250_smu/*)
 qt_add_resources(cronos_nucleo cpu PREFIX /cpu BASE dados/cpu FILES dados/cpu/cpu.py ${BIBLIOTECA_CPU})
 qt_add_resources(cronos_nucleo cu PREFIX /cu BASE dados/cu FILES dados/cu/cu.py dados/cu/registros.py)
-qt_add_resources(cronos_nucleo servico PREFIX /servico BASE dados/servico FILES dados/servico/ajudante.py dados/servico/jogo.py dados/servico/temperatura.py dados/servico/sistema.py dados/servico/versoes-bc250.txt dados/servico/abertura.py dados/servico/abertura-720.xz dados/servico/abertura-1080.xz dados/servico/abertura-1440.xz dados/servico/abertura-2160.xz dados/servico/instalar.sh)
+qt_add_resources(cronos_nucleo servico PREFIX /servico BASE dados/servico FILES dados/servico/ajudante.py dados/servico/jogo.py dados/servico/temperatura.py dados/servico/sistema.py dados/servico/versoes-bc250.txt dados/servico/papel.jpg dados/servico/papel.js dados/servico/abertura.py dados/servico/abertura-720.xz dados/servico/abertura-1080.xz dados/servico/abertura-1440.xz dados/servico/abertura-2160.xz dados/servico/instalar.sh)
 qt_add_resources(cronos_nucleo steam PREFIX /steam BASE dados/steam FILES dados/steam/jogo)
 qt_add_resources(cronos_nucleo swap PREFIX /swap BASE dados/swap FILES dados/swap/swap.sh)
 file(GLOB SONS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS dados/sons/*.wav)
@@ -89,7 +92,7 @@ qt_add_executable(cronos-launcher src/main.cpp)
 set(ARQUIVOS_QML
   qml/Main.qml qml/App.qml qml/TelaAbrindo.qml qml/PainelRapido.qml qml/PainelRegistro.qml
   qml/Tema.qml qml/Glifo.qml qml/Contorno.qml qml/Botao.qml
-  qml/OpcoesEnergia.qml qml/CaixaEnergia.qml qml/AvisoCalor.qml qml/CaixaCalor.qml qml/PainelInstalar.qml qml/FundoVivo.qml qml/Chip.qml qml/Tecla.qml qml/CartaoInicio.qml qml/CartaoJogo.qml qml/CartaoApp.qml
+  qml/OpcoesEnergia.qml qml/CaixaEnergia.qml qml/AvisoCalor.qml qml/CaixaCalor.qml qml/Medidor.qml qml/JanelaMedidor.qml qml/PainelInstalar.qml qml/FundoVivo.qml qml/Chip.qml qml/Tecla.qml qml/CartaoInicio.qml qml/CartaoJogo.qml qml/CartaoApp.qml
   qml/FundoHeroi.qml qml/BarraSuperior.qml qml/Rodape.qml qml/PaginaInicio.qml qml/PaginaBiblioteca.qml
   qml/PaginaApps.qml qml/PaginaLoja.qml qml/PaginaColecao.qml qml/PaginaTerminal.qml qml/PaginaAjustes.qml qml/LinhaAjuste.qml qml/PainelSensores.qml qml/PainelConsumo.qml qml/Girando.qml qml/SeloNovo.qml qml/Abertura.qml qml/Avatar.qml qml/PainelArmazenamento.qml qml/DialogoOverclock.qml qml/DialogoTela.qml qml/CartaoLoja.qml qml/CampoBusca.qml
   qml/PainelJogoLoja.qml qml/PainelDownloads.qml qml/PainelConta.qml qml/SeletorCapa.qml qml/FormExecutavel.qml qml/NavegadorArquivos.qml qml/TecladoVirtual.qml qml/TecladoFlutuante.qml

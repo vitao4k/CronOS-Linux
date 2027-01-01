@@ -1,6 +1,6 @@
 # O que transforma o Arch/CachyOS em CronOS: sessões, troca de modo e padrões do KDE.
 pkgname=cronos-sistema
-pkgver=1.0
+pkgver=1.1
 pkgrel=1
 pkgdesc="Sessões e padrões do CronOS"
 arch=(any)

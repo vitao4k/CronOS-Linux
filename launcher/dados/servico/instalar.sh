@@ -11,6 +11,7 @@ DEST=${CRONOS_AJUDANTE_DEST:-/usr/local/libexec/cronos}; UNI=${CRONOS_AJUDANTE_U
 ETC=/etc/cronos; VAR=/var/lib/cronos
 UNIDADES="cronos-ajudante.socket cronos-ajudante@.service cronos-gpu.service cronos-temperatura.service cronos-abertura.service"
 ARQUIVOS="instalar.sh ajudante.py jogo.py temperatura.py sistema.py versoes-bc250.txt abertura.py abertura-720.xz abertura-1080.xz abertura-1440.xz abertura-2160.xz swap.sh cpu.py cu.py registros.py carga-cpu carga-gpu"
+VERSAO_SISTEMA=1.1                           # a do CronOS, e não a do launcher
 erro() { echo "Não deu certo: $*"; exit 1; }
 [ "$(id -u)" = 0 ] || erro "precisa de administrador."
 
@@ -28,7 +29,7 @@ case "${1:-}" in '' | *[!0-9]*) erro "falta o número do usuário." ;; esac
 [ "$1" -gt 0 ] || erro "o usuário não pode ser o administrador."
 command -v systemctl >/dev/null || erro "este sistema não usa o systemd."
 [ -x /usr/bin/python3 ] || erro "falta o python3."
-for a in $ARQUIVOS bc250_smu/__init__.py; do [ -f "$AQUI/$a" ] || erro "falta o arquivo $a. Baixe o launcher de novo."; done
+for a in $ARQUIVOS papel.jpg papel.js bc250_smu/__init__.py; do [ -f "$AQUI/$a" ] || erro "falta o arquivo $a. Baixe o launcher de novo."; done
 
 # Primeiro ao lado, depois no lugar: uma instalação interrompida não deixa o serviço pela metade.
 mkdir -p "$R$(dirname "$DEST")" || erro "não consegui criar a pasta $DEST."
@@ -151,6 +152,22 @@ if [ -f "$R$ETC/instalado" ]; then
     sed 's/ iommu=off/ amd_iommu=off/' "$menu/$a" > "$menu/$a.novo" && grep -q '^options .* amd_iommu=off' "$menu/$a.novo" && sync && mv -f "$menu/$a.novo" "$menu/$a" || { rm -f "$menu/$a.novo"; erro "não consegui corrigir as opções de boot."; }
   done
   sync
+fi
+
+# CronOS 1.1: o papel de parede do modo desktop. Só no CronOS; nas outras distros, a pasta é da distro.
+if [ -f "$R$ETC/instalado" ] || [ -n "${CRONOS_AJUDANTE_SO_ARQUIVOS:-}" ]; then
+  P="$R/usr/share/wallpapers/CronOS"
+  install -Dm644 "$AQUI/papel.jpg" "$P/contents/images/3840x2160.jpg"
+  printf '{\n    "KPackageStructure": "Wallpaper/Images",\n    "KPlugin": {\n        "Id": "CronOS",\n        "Name": "CronOS"\n    }\n}\n' > "$P/metadata.json"
+  chmod 644 "$P/metadata.json"
+  install -Dm644 "$AQUI/papel.js" "$R/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/cronos-papel.js"
+fi
+if [ -f "$R$ETC/instalado" ] && grep -qx 'ID=cronos' "$R/etc/os-release" 2>/dev/null; then
+  era=$(sed -n 's/^VERSION_ID="\{0,1\}\([0-9.]*\)"\{0,1\}$/\1/p' "$R/etc/os-release")
+  if [ "$era" != "$VERSAO_SISTEMA" ] && [ "$(printf '%s\n' "$era" "$VERSAO_SISTEMA" | sort -V | tail -1)" = "$VERSAO_SISTEMA" ]; then
+    sed "s/^VERSION_ID=.*/VERSION_ID=$VERSAO_SISTEMA/; s/^PRETTY_NAME=.*/PRETTY_NAME=\"CronOS $VERSAO_SISTEMA\"/" "$R/etc/os-release" > "$R/etc/os-release.novo"
+    chmod 644 "$R/etc/os-release.novo"; mv -f "$R/etc/os-release.novo" "$R/etc/os-release"
+  fi
 fi
 
 # SELinux (Fedora, Bazzite): cada arquivo com o rótulo do lugar onde ficou.

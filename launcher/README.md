@@ -1,4 +1,4 @@
-# CronOS Launcher: versão 1.4.2
+# CronOS Launcher: versão 1.5.0
 
 Modo de jogo do CronOS em C++ e Qt 6/QML. Abre jogos nativos, jogos de Windows pelo Proton, a
 biblioteca da Steam, instala jogos da Epic e da GOG, e agora tem Configurações, Terminal e o
@@ -139,6 +139,20 @@ downloads, contas, energia e sistema. Usa o que o sistema já tem: NetworkManage
 
 - Limite de FPS e FSR valem na hora, mas só no modo de jogo (Gamescope).
 - A senha do Wi-Fi vai direto ao NetworkManager. Não aparece em registros nem na lista de processos.
+
+## Medidor de desempenho
+
+Configurações > Imagem > Desempenho na tela. Mostra por cima do jogo FPS, uso e frequência da GPU e da CPU, memória, swap e consumo, nas
+cores do tema. Cada dado pode ser ligado ou desligado. O FPS vem do Gamescope, então só aparece no modo de jogo. Na BC-250, "Memória" é o
+sistema e o vídeo somados, sem a swap, e "Consumo" é o da placa inteira. O MangoHud continua como opção, na mesma página.
+
+Com o jogo na tela, o launcher vai para a memória compactada (só com zRAM ligada). Ficam o controle e o medidor.
+
+## Desinstalar jogos adicionados pelo executável
+
+Opções do jogo > Desinstalar. O launcher acha a pasta do jogo sozinho, mesmo com o executável em uma subpasta, mostra o caminho e o
+tamanho, e só apaga depois da confirmação. Nunca apaga pastas do sistema, da Steam ou das lojas, pastas com mais de um jogo ou com
+documentos, nem quando não dá para ter certeza: aí diz o motivo.
 
 ## Desempenho: como os ajustes são aplicados
 
@@ -289,6 +303,8 @@ Você escolhe clock (3500 a 4200 MHz), tensão (950 a 1300 mV) e temperatura (70
 
 1. Para o governador da GPU, porque só um programa pode conversar com a placa por vez, e o liga de novo no fim.
 2. Sobe de 100 em 100 MHz, com 10 segundos de carga máxima em cada passo, e baixa a curva de tensão para caber no limite.
+   Depois da subida, mantém todos os núcleos no clock final, em carga máxima, por 1, 5, 15 ou 30 minutos. Cada processador tem uma
+   conta presa nele, e o clock de cada núcleo é conferido o tempo todo: se um deles não acompanhar, o teste para e diz qual.
 3. Para no clock escolhido, ou se: a tensão não couber, a temperatura chegar ao limite, o clock cair sozinho ou o processador errar uma conta.
 4. Aplica o último passo que passou, em experiência por até 60 minutos: use sempre, jogue antes de decidir, ou volte ao que era. Fechar o launcher desfaz.
 
