@@ -19,7 +19,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build pkg-config file qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools libqt6svg6-dev \
             libsdl2-dev libxcb-util-dev libxcb-keysyms1-dev libxcb-xtest0-dev libvterm-dev libarchive-dev libgl1-mesa-dev libegl-dev libgles-dev \
-            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtqml-models qt6-image-formats-plugins qt6-l10n-tools
+            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtqml-models qt6-image-formats-plugins qt6-l10n-tools xvfb libgl1-mesa-dri
       - name: Gerar o AppImage
         working-directory: launcher
         run: ./empacotar/appimage.sh
@@ -32,6 +32,14 @@ jobs:
           [ "$d" = "cronos-launcher $v" ]
           [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "v$v" ]
           echo "VERSAO=$v" >> "$GITHUB_ENV"
+      - name: Abrir a interface
+        working-directory: launcher
+        run: |
+          export LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1
+          c=0; xvfb-run -a -s '-screen 0 1280x720x24' timeout 25 ./CronOS-Launcher-x86_64.AppImage --janela --dados "$(mktemp -d)" > abriu.txt 2>&1 || c=$?
+          tail -n 20 abriu.txt
+          # 124: continuava aberto quando o tempo acabou. Falta de um componente da interface aparece no texto.
+          [ "$c" = 124 ] && ! grep -qiE "is not installed|failed to load|is not a type|cannot load library|\.qml:[0-9]+.*(Error|unavailable)" abriu.txt
       - name: Publicar
         if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         env:
