@@ -21,6 +21,7 @@ class Hardware : public QObject {
     // { nome, driver, bits, tipo, unidades, total (só na BC-250) } ou, em placas NVIDIA, { nome, driver, nucleos }
     Q_PROPERTY(QVariantMap gpu READ gpu NOTIFY gpuMudou)
 public:
+    ~Hardware() override;
     explicit Hardware(const QString &raiz = {}, QObject *pai = nullptr);   // raiz: outra pasta no lugar de "/", nos testes
     QVariantMap leituras() const { return m_leituras; }
     bool observando() const { return m_observando; }
@@ -49,6 +50,8 @@ private:
     void procurarSensores();
     void medirNucleos(QVariantMap &l);
     void medirGpu(QVariantMap &l);
+    class Amostra;
+    std::unique_ptr<Amostra> m_amostra;              // só na BC-250, e só enquanto alguém olha
     QString m_raiz, m_gpuHw, m_cpuHw, m_gpuPasta;
     QStringList m_ventoinhas;
     QVariantMap m_leituras;

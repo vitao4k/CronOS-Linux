@@ -1,6 +1,6 @@
 # O launcher do CronOS, compilado do código que vem junto (codigo.tar.gz).
 pkgname=cronos-launcher
-pkgver=1.5.1
+pkgver=1.6.0
 pkgrel=1
 pkgdesc="Interface principal do CronOS"
 arch=(x86_64)
@@ -34,7 +34,7 @@ package() {
     rm -rf "$s"
     mkdir -p "$s/bc250_smu"
     install -m755 cronos-launcher/dados/servico/{ajudante.py,jogo.py,temperatura.py,sistema.py,versoes-bc250.txt,instalar.sh,papel.jpg,papel.js,abertura.py,abertura-720.xz,abertura-1080.xz,abertura-1440.xz,abertura-2160.xz} cronos-launcher/dados/swap/swap.sh \
-        cronos-launcher/dados/cu/cu.py cronos-launcher/dados/cu/registros.py cronos-launcher/dados/cpu/cpu.py montagem/carga-cpu montagem/carga-gpu "$s/"
+        cronos-launcher/dados/cu/cu.py cronos-launcher/dados/cu/registros.py cronos-launcher/dados/cpu/cpu.py cronos-launcher/dados/gpu/tensao.py montagem/carga-cpu montagem/carga-gpu "$s/"
     [ ! -f "$startdir/versoes.txt" ] || install -m755 "$startdir/versoes.txt" "$s/versoes-bc250.txt"
     cp cronos-launcher/dados/cpu/bc250_smu/* "$s/bc250_smu/"
     mkdir -p "$pkgdir/usr/lib/systemd/system"

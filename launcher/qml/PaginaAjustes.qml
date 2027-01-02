@@ -67,12 +67,12 @@ FocusScope {
         else if (atual === "imagem") { Ampliador.procurar(); Telas.atualizar() }
         else if (atual === "conexoes") RedeLocal.atualizar()
         else if (atual === "energia") Energia.atualizar()
-        else if (atual === "desempenho") { Overclock.atualizar(); Processador.atualizar(); Unidades.atualizar(); Memoria.atualizar(); salvoOc = Overclock.avancadoSalvo(); Ajudante.atualizar()
+        else if (atual === "desempenho") { Overclock.atualizar(); Processador.atualizar(); Unidades.atualizar(); Memoria.atualizar(); pontosGpu = Overclock.pontosSalvos(); Ajudante.atualizar()
             // Lê na placa quantas unidades estão mesmo ligadas, se ninguém leu desde que o PC ligou.
             if (Ajudante.estado === "pronto" && Unidades.ferramenta && !Unidades.peloKernel && !Unidades.lidas) Ajudante.pedir({ op: "cu-ler" }, "", true)
         }
         else if (atual === "armazenamento") Armazenamento.atualizar()
-        else if (atual === "sistema") Protons.atualizar()
+        else if (atual === "sistema") { Protons.atualizar(); AntiCheat.procurar() }
         else if (atual === "jogos") Ajudante.atualizar()
         rolagem.contentY = 0
     }
@@ -145,8 +145,9 @@ FocusScope {
             lista("medidorFundo", qsTr("Fundo"), "", [[0, qsTr("Sem fundo")], [45, qsTr("Leve")], [75, qsTr("Médio")], [100, qsTr("Cheio")]], 75),
             titulo(qsTr("O que mostrar")),
             liga("medeFps", qsTr("FPS"), fps ? "" : qsTr("Só no modo de jogo."), true),
-            liga("medeGpuUso", qsTr("Uso da GPU"), "", true), liga("medeGpuClock", qsTr("Frequência da GPU"), "", true), liga("medeGpuCalor", qsTr("Temperatura da GPU"), "", false),
-            liga("medeCpuUso", qsTr("Uso da CPU"), "", true), liga("medeCpuClock", qsTr("Frequência da CPU"), qsTr("A do núcleo mais rápido no momento."), true), liga("medeCpuCalor", qsTr("Temperatura da CPU"), "", false),
+            liga("medeGpuUso", qsTr("Uso da GPU"), Hardware.bc250 ? qsTr("A média do último segundo inteiro.") : "", true), liga("medeGpuClock", qsTr("Frequência da GPU"), "", true), liga("medeGpuCalor", qsTr("Temperatura da GPU"), "", false),
+            liga("medeCpuUso", qsTr("Uso da CPU"), qsTr("A média de todas as threads. Um jogo que ocupa 5 de 16 aparece com uns 30%."), true),
+            liga("medeCpuPico", qsTr("Thread mais ocupada da CPU"), qsTr("Perto de 100%, é o processador que está segurando o jogo, mesmo com o uso geral baixo."), false), liga("medeCpuClock", qsTr("Frequência da CPU"), qsTr("A média dos núcleos que estão trabalhando. Com um jogo aberto, é normal ficar perto do máximo."), true), liga("medeCpuCalor", qsTr("Temperatura da CPU"), "", false),
             liga("medeMemoria", qsTr("Memória"), Hardware.bc250 ? qsTr("Sistema e vídeo somados, porque na BC-250 a memória é uma só. Não conta a swap.") : qsTr("A do sistema e a de vídeo."), true),
             liga("medeSwap", qsTr("Swap"), qsTr("O que saiu da memória, comprimido (zRAM) ou no disco."), true),
             liga("medeConsumo", qsTr("Consumo"), Hardware.bc250 ? qsTr("CPU e GPU juntas, em watts, medido pela própria placa.") : qsTr("O da placa de vídeo, em watts. O processador não informa o dele sem administrador."), true),
@@ -236,12 +237,12 @@ FocusScope {
     function pendente(k, padrao) { const v = sessao.pendentes[k]; return v === undefined ? padrao : v }
     function mudar(k, v) { const p = Object.assign({}, sessao.pendentes); p[k] = v; sessao.pendentes = p }
     function esquecer(chaves) { const p = Object.assign({}, sessao.pendentes); for (const k of chaves) delete p[k]; sessao.pendentes = p }
-    readonly property var partesDoAjuste: ({ swap: ["swArquivo", "swZram", "swUso", "swComp"], cpu: ["cMhz", "cMv", "cGraus"], "cu-": ["cuAlvo"], "gpu-tabela": ["teto", "tensao"] })
+    readonly property var partesDoAjuste: ({ swap: ["swArquivo", "swZram", "swUso", "swComp"], cpu: ["cMhz", "cMv", "cGraus"], "cu-": ["cuAlvo"], "gpu-tensao": ["tPontos"] })
     Connections {
         target: Ajudante
         function onTerminou(op, ok) {
             if (ok) for (const k in partesDoAjuste) if (op.startsWith(k)) raiz.esquecer(partesDoAjuste[k])
-            if (raiz.visible && raiz.atual === "desempenho") raiz.salvoOc = Overclock.avancadoSalvo()
+            if (raiz.visible && raiz.atual === "desempenho") raiz.pontosGpu = Overclock.pontosSalvos()
         }
     }
     function perto(l, v) { return l.reduce((a, x, i) => Math.abs(x - v) < Math.abs(l[a] - v) ? i : a, 0) }
@@ -271,7 +272,7 @@ FocusScope {
         const t = [], tem = (k) => partesDoAjuste[k].some(x => sessao.pendentes[x] !== undefined)
         if (mhz >= 0 || grau >= 0) t.push(qsTr("o clock da GPU"))
         if (tem("cu-")) t.push(qsTr("as unidades da GPU"))
-        if (tem("gpu-tabela")) t.push(qsTr("a tensão da GPU"))
+        if (tem("gpu-tensao")) t.push(qsTr("a tensão da GPU"))
         if (tem("cpu")) t.push(qsTr("o clock da CPU"))
         if (tem("swap")) t.push(qsTr("a swap"))
         return t
@@ -303,7 +304,7 @@ FocusScope {
     readonly property bool clockCorrigido: !!Hardware.leituras.clockCorrigido
     property int mhz: -1             // clock e temperatura da GPU, no perfil manual, ainda não aplicados
     property int grau: -1
-    property var salvoOc: ({})       // a tabela de tensão que está no arquivo do governador
+    property var pontosGpu: []       // a tabela de tensão que está no arquivo do governador
     function clockDaGpu() {
         const o = Overclock, e = o.estado, s = Ajudante.salvos.gpu || ({}), l = [titulo(qsTr("Clock da GPU"))]
         if (o.aviso) l.push({ tipo: "acao", nome: qsTr("Aviso"), desc: o.aviso, alerta: true, glifo: "alerta", corGlifo: "" + Tema.aviso, dica: qsTr("Entendi"), acao: () => o.limparAviso() })
@@ -374,19 +375,51 @@ FocusScope {
         return l
     }
 
-    // ---- GPU: tensão e acima de 2000 MHz ----
+    // ---- GPU: tensão ----
+    readonly property string modoTensao: { Ajustes.revisao; return Ajustes.valor("tensaoModo", "maximo") }
+    function curva(pontos) { return pontos.map(p => p.mhz + ": " + p.mv).join("  •  ") }
     function avancado() {
-        const tetos = [2000, 2100, 2200, 2230], quedas = [0, -10, -20, -30, -40, -50], l = [titulo(qsTr("Avançado: tensão da GPU e acima de 2000 MHz"))]
-        const tetoSalvo = tetos[perto(tetos, salvoOc.teto || 2000)], quedaSalva = quedas[perto(quedas, Math.min(0, salvoOc.ajuste || 0))]
-        const teto = pendente("teto", tetoSalvo), tensao = pendente("tensao", quedaSalva), p = Overclock.pontos(teto, tensao), fim = p[p.length - 1]
-        l.push(...situacao(["gpu-tabela"]), ...voltaram(Overclock.divergencias, "tabela", qsTr("A tensão da GPU voltou atrás"), x => qsTr("até %1 MHz").arg(x), () => {
-            const t = Ajudante.salvos.tabela; pedirAjuste({ op: "gpu-tabela", teto: t.teto, ajuste: t.ajuste }, qsTr("Testando a tabela de tensão")) }))
-        l.push({ tipo: "lista", nome: qsTr("Frequência máxima liberada"), desc: teto > 2000 ? qsTr("Acima de 2000 MHz o calor cresce muito. 2230 MHz é o limite do que a comunidade recomenda no ar.") : "", alerta: teto > 2000, valor: tetos.indexOf(teto), opcoes: tetos.map(x => x + " MHz"), escolher: (i) => mudar("teto", tetos[i]) })
-        l.push({ tipo: "lista", nome: qsTr("Reduzir a tensão (undervolt)"), desc: qsTr("Mesma velocidade com menos calor. Cada placa aguenta um tanto: demais, o jogo trava."), valor: quedas.indexOf(tensao), opcoes: quedas.map(x => x ? x + " mV" : qsTr("Não reduzir")), escolher: (i) => mudar("tensao", quedas[i]) })
-        l.push(botaoAplicar(qsTr("Aplicar tensão da GPU"), teto !== tetoSalvo || tensao !== quedaSalva ? [qsTr("até %1 MHz com %2 mV").arg(fim.mhz).arg(fim.mv)] : [], qsTr("Fica em teste até você confirmar."), () =>
-            pedirMenu(qsTr("Testar esta tensão?"), qsTr("Salve o que estiver aberto: uma tensão baixa demais pode travar o PC. O teste some ao reiniciar, e a tabela só é salva depois que você confirmar."), [
-                { nome: qsTr("Agora não"), glifo: "certo" }, { nome: qsTr("Aplicar e testar"), glifo: "velocimetro", acao: () => pedirAjuste({ op: "gpu-tabela", teto: teto, ajuste: tensao }, qsTr("Testando a tabela de tensão")) }], 1), Overclock.divergencias.some(d => d.chave === "tabela")))
+        const l = [titulo(qsTr("Tensão da GPU"))], salvos = pontosGpu, o = Overclock
+        if (!salvos.length) return []
+        const p = pendente("tPontos", salvos), fim = p[p.length - 1], soMax = modoTensao === "maximo", guardada = Ajudante.salvos.tensao || ({}), lidas = guardada.lidas || ({})
+        const mesma = (a, b) => JSON.stringify(a) === JSON.stringify(b), opcoes = (de, atual) => { const t = []; for (let v = de; v <= 1125; v += 5) t.push(v); if (t.indexOf(atual) < 0) { t.push(atual); t.sort((a, b) => a - b) } return t }
+        l.push(...situacao(["gpu-tensao"]), ...voltaram(o.divergencias, "tensao", qsTr("A tensão da GPU voltou atrás"), x => x + " mV", () => mudar("tPontos", (guardada.pontos || []).map(x => ({ mhz: x[0], mv: x[1] })))))
+        const baixos = salvos.filter(x => x.mv < o.padrao(x.mhz))
+        if (baixos.length && !Ajudante.ocupado) l.push({ tipo: "acao", nome: qsTr("A tensão está abaixo da padrão"), glifo: "alerta", corGlifo: "" + Tema.aviso, alerta: true, dica: qsTr("Voltar à padrão"), acao: voltarTensao,
+            desc: qsTr("%1 pontos usam menos do que a tabela do governador. É a causa mais comum de artefatos na tela.").arg(baixos.length) })
+        l.push({ tipo: "lista", nome: qsTr("Como ajustar"), valor: soMax ? 0 : 1, opcoes: [qsTr("Só a máxima"), qsTr("Ponto a ponto")], escolher: (i) => Ajustes.definir("tensaoModo", i ? "pontos" : "maximo"),
+            desc: soMax ? qsTr("Você escolhe a tensão da frequência máxima, e as outras acompanham a curva padrão.") : qsTr("Cada safe point do config.toml, separado.") })
+        const topos = [2000, 2050, 2100, 2150, 2200, 2230], topoSalvo = salvos[salvos.length - 1].mhz
+        for (const t of [topoSalvo, fim.mhz]) if (topos.indexOf(t) < 0) topos.push(t)
+        topos.sort((a, b) => a - b)
+        const refazer = (lista) => mudar("tPontos", lista)
+        l.push({ tipo: "lista", nome: qsTr("Frequência máxima"), desc: fim.mhz > 2000 ? qsTr("Acima de 2000 MHz o calor cresce muito. 2230 MHz é o limite do que a comunidade recomenda no ar.") : "", alerta: fim.mhz > 2000, valor: topos.indexOf(fim.mhz), opcoes: topos.map(x => x + " MHz"), escolher: (i) => {
+            const base = topos[i] <= topoSalvo ? o.comTopo(salvos, topos[i]) : o.comTopo(p, topos[i])
+            refazer(soMax ? o.soMaximo(base, Math.max(o.padrao(topos[i]), base[base.length - 1].mv)) : base) } })
+        const alta = qsTr("Acima de 1085 mV o chip se desgasta mais depressa, e esquenta bem mais.")
+        if (soMax) {
+            const vs = opcoes(o.padrao(fim.mhz), fim.mv)
+            l.push({ tipo: "lista", nome: qsTr("Tensão em %1 MHz").arg(fim.mhz), desc: fim.mv > 1085 ? alta : qsTr("A padrão é %1 mV.").arg(o.padrao(fim.mhz)) + (lidas[fim.mhz] ? " " + qsTr("No último teste, a placa usou %1 mV.").arg(lidas[fim.mhz]) : ""), alerta: fim.mv > 1085,
+                valor: vs.indexOf(fim.mv), opcoes: vs.map(x => x + " mV"), escolher: (i) => refazer(o.soMaximo(p, vs[i])) })
+            l.push({ tipo: "texto", nome: qsTr("Todos os pontos"), glifo: "info", desc: curva(p) })
+        } else p.forEach((x, n) => {
+            const vs = opcoes(700, x.mv), pad = o.padrao(x.mhz)
+            l.push({ tipo: "lista", nome: x.mhz + " MHz", alerta: x.mv < pad || x.mv > 1085, desc: x.mv > 1085 ? alta : (x.mv < pad ? qsTr("Abaixo da padrão, que é %1 mV: pode dar artefatos.").arg(pad) : qsTr("Padrão: %1 mV.").arg(pad)) + (lidas[x.mhz] ? " " + qsTr("Lida no último teste: %1 mV.").arg(lidas[x.mhz]) : ""),
+                valor: vs.indexOf(x.mv), opcoes: vs.map(v => v + " mV"), escolher: (i) => refazer(o.trocar(p, n, vs[i])) })
+        })
+        const tempos = [10, 20, 60], iT = Math.max(0, tempos.indexOf(Ajustes.valor("tensaoTempo", 20))), total = Math.max(1, Math.round((p.length + 2) * (tempos[iT] + 2) / 60))
+        l.push({ tipo: "lista", nome: qsTr("Tempo em cada ponto"), desc: qsTr("O último fica o triplo. Ao todo, uns %1 min.").arg(total), valor: iT, opcoes: tempos.map(x => qsTr("%1 segundos").arg(x)), escolher: (i) => Ajustes.definir("tensaoTempo", tempos[i]) })
+        const testar = () => pedirMenu(qsTr("Testar a tensão?"), qsTr("Prende a GPU em cada frequência, com carga, e confere contas e desenhos para achar artefatos. Se um ponto falhar, sobe de 5 em 5 mV até passar. No fim, mostra a tensão lida e a recomendada.\n\nA tela pode piscar, e o PC pode travar: feche os jogos e salve o que estiver aberto. Se travar, desligue e ligue. Nada fica salvo antes de você confirmar."), [
+            { nome: qsTr("Agora não"), glifo: "certo" }, { nome: qsTr("Testar"), glifo: "velocimetro", acao: () => pedirAjuste({ op: "gpu-tensao", modo: modoTensao, pontos: p.map(x => [x.mhz, x.mv]), segundos: tempos[iT] }, qsTr("Testando a tensão da GPU")) }], 1)
+        const igual = mesma(p, salvos)
+        l.push(botaoAplicar(qsTr("Testar e aplicar a tensão"), igual ? [] : [qsTr("%1 mV em %2 MHz").arg(fim.mv).arg(fim.mhz)], qsTr("Testa antes."), testar, o.divergencias.some(d => d.chave === "tensao")))
+        if (igual && !Ajudante.ocupado) l.push({ tipo: "acao", nome: qsTr("Testar a tensão de agora"), glifo: "velocimetro", desc: qsTr("Confere a tabela em uso e mostra a recomendada para esta placa."), acao: testar })
+        if (!Ajudante.ocupado && !mesma(salvos, o.soMaximo(o.comTopo(salvos, 2000), 960))) l.push({ tipo: "acao", nome: qsTr("Voltar à tensão padrão"), glifo: "atualizar", desc: qsTr("A tabela do governador, até 2000 MHz. Não precisa de teste."), acao: voltarTensao })
         return l
+    }
+    function voltarTensao() {
+        pedirMenu(qsTr("Voltar à tensão padrão?"), qsTr("A GPU passa a usar a tabela que vem com o governador, até 2000 MHz com 960 mV. Vale agora e ao ligar o PC."), [{ nome: qsTr("Cancelar"), glifo: "certo" },
+            { nome: qsTr("Voltar à padrão"), glifo: "atualizar", acao: () => pedirAjuste({ op: "gpu-tensao-padrao" }, qsTr("Voltando à tensão padrão")) }], 1)
     }
 
     // ---- CPU ----
@@ -558,17 +591,34 @@ FocusScope {
         p.revisao
         const l = [titulo(qsTr("Instalados"))].concat(baixaDoProton())
         if (!p.instalados.length) l.push({ tipo: "texto", nome: qsTr("Nenhum Proton instalado"), glifo: "alerta", desc: qsTr("Sem ele, jogos de Windows não abrem. Escolha um abaixo.") })
-        p.instalados.forEach((v, n) => l.push({ tipo: "acao", nome: v.nome, glifo: "camadas", valor: [de[v.de], v.bytes >= 1e6 ? bytes(v.bytes) : ""].filter(x => x).join("  •  "), dica: qsTr("Opções"),
-            desc: !v.proton ? qsTr("Só para jogos da Steam.") : n === 0 ? qsTr("É o usado quando o jogo está em Automático.") : "", acao: () => opcoesDoProton(v) }))
+        p.instalados.forEach(v => l.push({ tipo: "acao", nome: v.nome, glifo: "camadas", valor: [de[v.de], v.bytes >= 1e6 ? bytes(v.bytes) : ""].filter(x => x).join("  •  "), dica: qsTr("Opções"),
+            bom: !!v.padrao, desc: !v.proton ? qsTr("Só para jogos da Steam.") : v.padrao ? qsTr("É a versão padrão: a dos jogos em Automático.") : "", acao: () => opcoesDoProton(v) }))
+        l.push(...antiCheat())
         const fonte = (f) => ({ tipo: "acao", nome: f.nome, glifo: "baixar", desc: f.desc, dica: qsTr("Ver versões"), acao: () => { irPara("proton:" + f.id); Protons.carregar(f.id) } })
         return l.concat([titulo(qsTr("Baixar Proton"))], p.fontes.filter(f => f.proton).map(fonte), [titulo(qsTr("Outras ferramentas para a Steam"))], p.fontes.filter(f => !f.proton).map(fonte))
     }
     function opcoesDoProton(v) {
         const usam = Biblioteca.jogos("todos", "").filter(j => j.versaoProton === v.id).map(j => j.nome)
         const quem = usam.length ? qsTr("Usado por: %1.").arg(usam.slice(0, 6).join(", ") + (usam.length > 6 ? "..." : "")) : ""
-        if (v.de !== "voce") { pedirMenu(v.nome, [quem, v.de === "steam" ? qsTr("Foi a Steam que instalou. Para remover, use a Steam.") : qsTr("Veio com o sistema, e é atualizado junto com ele.")].filter(x => x).join(" "), [{ nome: qsTr("Fechar"), glifo: "certo" }], 0); return }
-        pedirMenu(v.nome, quem, [{ nome: qsTr("Remover"), glifo: "lixeira", perigo: true, acao: () => Qt.callLater(() => pedirMenu(qsTr("Remover %1?").arg(v.nome), usam.length ? qsTr("Os jogos que usam esta versão passam para a automática. Os saves não são tocados.") : qsTr("Dá para baixar de novo quando quiser."), [
-            { nome: qsTr("Cancelar"), glifo: "certo" }, { nome: qsTr("Remover"), glifo: "lixeira", perigo: true, acao: () => Executor.ativo ? avisar(qsTr("Feche o jogo antes de remover um Proton."), true) : Protons.remover(v.id) }], 0)) }, { nome: qsTr("Fechar"), glifo: "certo" }], 1)
+        const porque = v.padrao ? qsTr("É a versão padrão, e por isso não pode ser removida. Para remover, escolha outra como padrão antes.") : v.de === "sistema" ? qsTr("Veio com o sistema, e é atualizado junto com ele. Não dá para remover.") : v.de === "steam" ? qsTr("Foi a Steam que instalou.") : ""
+        const l = [], nota = [v.bytes >= 1e6 && !v.padrao && v.de !== "sistema" ? qsTr("Ocupa %1.").arg(bytes(v.bytes)) : "", porque, quem].filter(x => x).join(" ")
+        if (v.proton && !v.padrao) l.push({ nome: qsTr("Usar como padrão"), glifo: "certo", acao: () => { Ajustes.definir("protonPadrao", v.id); avisar(qsTr("%1 agora é o Proton padrão.").arg(v.nome), false) } })
+        if (!v.padrao && v.de !== "sistema") l.push({ nome: qsTr("Remover"), glifo: "lixeira", perigo: true, acao: () => Qt.callLater(() => pedirMenu(qsTr("Remover %1?").arg(v.nome),
+            (usam.length ? qsTr("Os jogos que usam esta versão passam para a padrão. Os saves não são tocados.") : qsTr("Dá para baixar de novo quando quiser.")) + (v.de === "steam" ? " " + qsTr("Se um jogo da Steam precisar dele, ela baixa de novo.") : ""), [
+            { nome: qsTr("Cancelar"), glifo: "certo" }, { nome: qsTr("Remover"), glifo: "lixeira", perigo: true, acao: () => Executor.ativo ? avisar(qsTr("Feche o jogo antes de remover um Proton."), true) : Protons.remover(v.id) }], 0)) })
+        pedirMenu(v.nome, nota, l.concat([{ nome: qsTr("Fechar"), glifo: "sair" }]), 0)
+    }
+    // ---- EasyAntiCheat ----
+    function antiCheat() {
+        const a = AntiCheat, e = a.estado, l = [titulo(qsTr("Anti-cheat"))]
+        const pedir = () => pedirMenu(qsTr("Instalar o suporte ao EasyAntiCheat?"), qsTr("É um componente da Valve que o Proton usa para jogos com EasyAntiCheat. Só funciona nos jogos em que o estúdio liberou o Linux."), [{ nome: qsTr("Baixar agora"), glifo: "baixar", acao: () => a.baixar() }].concat(
+            Steam.instalada ? [{ nome: qsTr("Instalar pela Steam"), glifo: "marca-steam", acao: () => Executor.abrirSteam("steam://install/1826330") }] : [], [{ nome: qsTr("Agora não"), glifo: "sair" }]), 0)
+        l.push(e === "baixando" ? { tipo: "texto", nome: qsTr("Proton EasyAntiCheat"), glifo: "girando", valor: qsTr("Baixando...") }
+            : e ? { tipo: "texto", nome: qsTr("Proton EasyAntiCheat"), glifo: "certo", corGlifo: "" + Tema.verde, bom: true, valor: qsTr("Instalado"), desc: (e === "steam" ? qsTr("O da Steam.") + " " : "") + qsTr("Entra sozinho nos jogos de Windows.") }
+            : { tipo: "acao", nome: qsTr("Proton EasyAntiCheat"), glifo: "baixar", dica: qsTr("Instalar"), desc: qsTr("Necessário para jogos online com EasyAntiCheat que aceitam Linux."), acao: pedir })
+        for (const j of a.jogos) l.push({ tipo: "texto", nome: j.nome, glifo: "cadeado", bom: j.linux === "sim", alerta: j.linux === "nao", valor: j.linux === "sim" ? qsTr("Aceita Linux") : j.linux === "nao" ? qsTr("Não aceita Linux") : qsTr("Sem informação"),
+            desc: j.linux === "nao" ? qsTr("O estúdio não liberou. A partida online não abre em nenhum launcher, com nenhum Proton.") : "" })
+        return l
     }
     function versoesDoProton(id) {
         const p = Protons, f = p.fontes.find(x => x.id === id)

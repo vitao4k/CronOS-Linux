@@ -50,6 +50,9 @@ public:
     static bool processadorV3();
     // Abre o pacote ao lado do destino, confere e só então põe no lugar. Devolve o erro, ou "". nome: como ficou.
     static QString montar(const QString &pacote, const QString &destino, const Fonte &f, const QString &tag, QString *nome, const std::atomic_bool *parar = nullptr);
+    static QString abrirPacote(const QString &pacote, const QString &destino);      // .tar.* ou .zip; nada sai do destino
+    // Para tirar um Proton que a Steam instalou: com ela aberta, quem apaga é ela.
+    void definirSteam(std::function<bool()> aberta, std::function<void(const QString &)> pedir) { m_steamAberta = std::move(aberta); m_pedirSteam = std::move(pedir); }
     void definirEndereco(std::function<QString(const QString &)> f) { m_trocar = std::move(f); }     // só nos testes
 
 signals:
@@ -76,6 +79,8 @@ private:
     QString m_cache, m_tmp;
     std::function<QString()> m_raiz;
     std::function<QStringList()> m_bibliotecas;
+    std::function<bool()> m_steamAberta;
+    std::function<void(const QString &)> m_pedirSteam;
     std::function<QString(const QString &)> m_trocar;
     QHash<QString, Lista> m_listas;
     QHash<QString, qint64> m_bytes;

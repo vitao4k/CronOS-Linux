@@ -134,7 +134,7 @@ Item {
         const nao = (t) => ({ nome: t, glifo: "atualizar", acao: () => Ajudante.responder(false) })
         const sim = { nome: qsTr("Usar sempre"), glifo: "certo", acao: () => Ajudante.responder(true) }
         if (doJogo) menu.preparar(qsTr("Rodou bem com o ajuste novo?"), p.tipo === "cpu" ? qsTr("A CPU está em %1 MHz, em experiência.").arg(p.mhz) : p.tipo === "cu" ? qsTr("A GPU está com %1 unidades, em experiência.").arg(p.cus)
-            : qsTr("A GPU está com a tabela de até %1 MHz, em experiência.").arg(p.mhz), [sim, Object.assign(jogar, { nome: qsTr("Jogar mais um pouco") }), nao(p.tipo === "cu" ? qsTr("Só até reiniciar") : qsTr("Voltar ao que era"))])
+            : qsTr("A GPU está com a tensão recomendada, em experiência: %1 mV em %2 MHz.").arg(p.mv).arg(p.mhz), [sim, Object.assign(jogar, { nome: qsTr("Jogar mais um pouco") }), nao(p.tipo === "cu" ? qsTr("Só até reiniciar") : qsTr("Voltar ao que era"))])
         else if (p.tipo === "cpu") menu.preparar(p.mhz < p.alvo ? qsTr("A CPU passou em %1 MHz, e não em %2").arg(p.mhz).arg(p.alvo) : qsTr("A CPU passou no teste em %1 MHz").arg(p.mhz),
             qsTr("Usou %1 mV e chegou a %2 graus. Já está valendo. Todos os núcleos ficaram %3 min no máximo. Se puder, jogue algo pesado antes de decidir. Se o PC travar, desligue e ligue: nada fica salvo.").arg(p.mv).arg(p.graus).arg(p.duracao || 1), [sim, jogar, nao(qsTr("Voltar ao que era"))])
         else if (p.tipo === "cu") {
@@ -142,8 +142,18 @@ Item {
             if (p.ganho && !p.rendeu) menu.preparar(qsTr("%1 unidades ligadas, mas sem ganho").arg(p.cus), qsTr("Nenhuma conta deu errado, só que a placa ficou em %1 vez a velocidade das 24, e o esperado era perto de %2. Elas podem não estar trabalhando de verdade. O melhor é não deixar salvo.").arg(num(p.ganho)).arg(num(p.maximo)), [soAgora, jogar, sim])
             else menu.preparar(qsTr("%1 unidades ligadas e aprovadas").arg(p.cus), (p.ganho ? qsTr("A placa ficou em %1 vez a velocidade das 24 de fábrica (o máximo possível é %2).").arg(num(p.ganho)).arg(num(p.maximo)) + " " : "") + qsTr("Já estão valendo. Quer que elas liguem sempre junto com o PC?"), [sim, jogar, soAgora])
         }
-        else menu.preparar(qsTr("A tabela nova está valendo, só para teste"), qsTr("O ponto mais alto é %1 MHz com %2 mV. Jogue algo pesado por alguns minutos antes de salvar. Se o PC travar, desligue e ligue: a tabela antiga volta sozinha.").arg(p.mhz).arg(p.mv),
-            [jogar, sim, nao(qsTr("Voltar à tabela anterior"))])
+        else {
+            // tensão da GPU
+            const ult = p.pontos[p.pontos.length - 1], subiu = p.pontos.filter(x => x.passou > x.pedida)
+            const muitos = p.modo !== "maximo" && p.pontos.length > 9, baixa = p.pontos.some(x => x.recomendada < Overclock.padrao(x.mhz))
+            let linhas = (p.modo === "maximo" ? [ult] : p.pontos).map(x => (muitos ? "%1 MHz: %2 → %3" : qsTr("%1 MHz: lida %2, recomendada %3 mV")).arg(x.mhz).arg(x.lida).arg(x.recomendada))
+            // Muitos pontos: dois por linha, para caber na tela.
+            if (muitos) linhas = [qsTr("Lida → recomendada, em mV:")].concat(linhas.reduce((l, x, n) => { if (n % 2) l[l.length - 1] += "     " + x; else l.push(x); return l }, []))
+            menu.preparar(qsTr("Recomendada: %1 mV em %2 MHz").arg(p.mv).arg(p.mhz), linhas.join("\n") + "\n\n" + (subiu.length ? qsTr("Com a tensão que você escolheu, %1 falhou, então ela foi aumentada.").arg(subiu.map(x => x.mhz + " MHz").join(", ")) + " " : qsTr("Todos os pontos passaram.") + " ")
+                + qsTr("Chegou a %1 graus. A recomendada já está valendo, só para teste.").arg(p.graus)
+                + (baixa ? " " + qsTr("Ela ainda fica abaixo da tabela padrão: passou aqui, mas um jogo pode exigir mais. Se aparecer artefato, aumente.") : ""),
+                [{ nome: qsTr("Usar a recomendada"), glifo: "certo", acao: () => Ajudante.responder(true) }, jogar].concat(p.minha ? [{ nome: qsTr("Usar a que eu escolhi (%1 mV)").arg(ult.pedida), glifo: "mais", acao: () => Ajudante.manterMinha() }] : [], [nao(qsTr("Voltar à tensão anterior"))]))
+        }
         while (pilha.length) fechar(pilha[pilha.length - 1])
         abrir(menu)
     }
@@ -151,6 +161,7 @@ Item {
     Connections { target: Ampliador; function onTerminou(t, erro) { aviso.mostrar(t, erro) } }
     Connections { target: LojaRecomp; function onAviso(t) { aviso.mostrar(t) } }
     Connections { target: Recomp; function onBaixou(ok, t) { if (!ok) aviso.mostrar(t, true); else if (Executor.ativo || app.pilha.length) { LojaRecomp.atualizar(); aviso.mostrar(t) } else app.recompPronto(t) } }
+    Connections { target: AntiCheat; function onAvisou(t, erro) { aviso.mostrar(t, erro) } }
     Connections { target: Protons; function onAvisou(t, erro) { aviso.mostrar(t, erro) } }
     Connections { target: ContaSteam; function onLoginTerminou(ok, t) { app.loginAcabou(ContaSteam, ok, t) } }
     // No Terminal, as teclas são texto: sem sons.

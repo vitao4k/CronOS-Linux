@@ -23,7 +23,7 @@ class Ajudante : public QObject {
     Q_PROPERTY(QString texto READ texto NOTIFY andou)
     Q_PROPERTY(int pct READ pct NOTIFY andou)                        // -1 = não dá para saber
 public:
-    static constexpr int VERSAO = 10;
+    static constexpr int VERSAO = 11;
     Ajudante(const QString &pasta, const QProcessEnvironment &ambiente, const QString &raiz = {}, QObject *pai = nullptr);
 
     QString estado() const { return m_estado; }
@@ -44,6 +44,7 @@ public:
     // Devolve o motivo, se nem dá para começar. "calado" = sem aviso de que deu certo.
     Q_INVOKABLE QString pedir(const QVariantMap &pedido, const QString &titulo, bool calado = false);
     Q_INVOKABLE void responder(bool sim);
+    Q_INVOKABLE void manterMinha();
     Q_INVOKABLE void cancelar();
     Q_INVOKABLE void limparErro();
     Q_INVOKABLE void instalar(const QString &senha);

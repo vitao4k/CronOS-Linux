@@ -21,7 +21,7 @@ Rectangle {
         const l = [], por = (nome, partes) => { if (partes.length) l.push({ nome: nome, partes: partes }) }
         if (comFps) por("FPS", quer("medeFps", true) ? [{ v: fps < 0 ? "--" : "" + fps, u: "", l: 46, destaque: true }] : [])
         por("GPU", parte("medeGpuUso", true, h.gpuUso, "%", 46).concat(parte("medeGpuClock", true, h.gpuMhz, "MHz", 58), parte("medeGpuCalor", false, h.gpuTemp, "°C", 34, h.gpuTemp >= 85)))
-        por("CPU", parte("medeCpuUso", true, h.cpuUso, "%", 46).concat(parte("medeCpuClock", true, h.cpuMhz, "MHz", 58), parte("medeCpuCalor", false, h.cpuTemp, "°C", 34, h.cpuTemp >= 85)))
+        por("CPU", parte("medeCpuUso", true, h.cpuUso, "%", 46).concat(parte("medeCpuPico", false, h.cpuPico, qsTr("% máx"), 46), parte("medeCpuClock", true, h.cpuMhz, "MHz", 58), parte("medeCpuCalor", false, h.cpuTemp, "°C", 34, h.cpuTemp >= 85)))
         if (quer("medeMemoria", true)) {
             const junto = h.unificadaTotal !== undefined, usa = junto ? h.unificadaUsada : h.memUsada, tem = junto ? h.unificadaTotal : h.memTotal
             if (tem) por(junto ? qsTr("Memória") : "RAM", [{ v: gb(usa), u: "/ " + gb(tem) + " GB", l: 46, alto: usa / tem > 0.95 }])

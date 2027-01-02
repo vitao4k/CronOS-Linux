@@ -1,4 +1,5 @@
 #include "ampliador.h"
+#include "anticheat.h"
 #include "kwin.h"
 #include "lojarecomp.h"
 #include "teclas.h"
@@ -1964,56 +1965,53 @@ private slots:
     }
     void tensoesDaBc250()
     {
-        const auto f = Overclock::tabela(2000, 0);
-        QCOMPARE(f.last().mhz, 2000);
-        QCOMPARE(f.last().mv, 960);
-        for (int teto : {0, 2000, 2100, 2230, 9999})
-            for (int mv : {50, 0, -10, -50, -900}) {
-                const auto t = Overclock::tabela(teto, mv);
-                QVERIFY(t.last().mhz <= Overclock::TETO_MHZ);
-                for (int i = 0; i < t.size(); ++i) {
-                    QVERIFY(t[i].mv >= 700 && t[i].mv <= Overclock::TETO_MV);
-                    QVERIFY(!i || (t[i].mhz > t[i - 1].mhz && t[i].mv >= t[i - 1].mv));
-                }
-            }
-        // O que está salvo volta a aparecer na tela.
-        const auto escrever = [](int teto, int mv) {
-            QString c = "[gpu]\nset-method = \"smu\"\n\n[dbus]\nenabled = true\n";
-            for (const auto &p : Overclock::tabela(teto, mv)) c += QString("\n[[safe-points]]\nfrequency = %1\nvoltage = %2\n").arg(p.mhz).arg(p.mv);
-            return c;
-        };
-        for (int teto : {2000, 2100, 2230})
-            for (int mv : {0, -10, -30, -50}) {
-                const QVariantMap s = Overclock::lerTabela(escrever(teto, mv));
-                QCOMPARE(s["teto"].toInt(), teto);
-                QCOMPARE(s["ajuste"].toInt(), mv);
-            }
-        QVERIFY(Overclock::lerTabela("[gpu]\n").isEmpty());
-        // Quem escreve o arquivo é o serviço: a tabela dele tem de ser a mesma que a tela mostra.
-        QProcess p;
-        p.start("python3", {"-I", "-B", "-c", "import importlib.util as u, sys; s = u.spec_from_file_location('a', sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)\n"
-                                               "for t in (2000, 2100, 2200, 2230):\n for a in range(-50, 1, 10): print(t, a, *(f'{f}:{v}' for f, v in m.tabela(t, a)))", PASTA_FONTE "/dados/servico/ajudante.py"});
-        QVERIFY(p.waitForFinished(10000));
-        QStringList nossas;
-        for (int t : {2000, 2100, 2200, 2230})
-            for (int a = -50; a <= 0; a += 10) {
-                QStringList l{QString::number(t), QString::number(a)};
-                for (const auto &x : Overclock::tabela(t, a)) l << QString("%1:%2").arg(x.mhz).arg(x.mv);
-                nossas << l.join(' ');
-            }
-        QVERIFY2(p.exitCode() == 0, p.readAllStandardError().constData());
-        QCOMPARE(QString::fromUtf8(p.readAllStandardOutput()).trimmed().split('\n'), nossas);
-        // Outro programa trocou a tabela que nós salvamos.
+        const auto mv = [](const QVariantList &l) { QList<int> r; for (const auto &x : l) r << x.toMap()["mv"].toInt(); return r; };
+        const auto mhz = [](const QVariantList &l) { QList<int> r; for (const auto &x : l) r << x.toMap()["mhz"].toInt(); return r; };
+        QCOMPARE(Overclock::padrao(2000), 960);
+        QCOMPARE(Overclock::padrao(1250), 861);      // entre dois pontos, como o governador calcula
+        QCOMPARE(Overclock::padrao(100), 700);
+        QCOMPARE(Overclock::padrao(9999), 1085);
+        // O arquivo de verdade: fora de ordem, com comentários e com pontos acima do limite.
         QTemporaryDir d;
-        const QString r = d.path() + "/raiz";
-        criar(r + "/etc/cyan-skillfish-governor-smu/config.toml", escrever(2000, 0).toUtf8());
-        Hardware h(r);
-        Overclock o(&h, d.path(), r, true);
-        o.definirSalvo(true, {}, {{"teto", 2100}, {"ajuste", -20}});
-        QCOMPARE(o.divergencias().size(), 1);
-        QCOMPARE(o.divergencias()[0].toMap()["chave"].toString(), "tabela");
-        o.definirSalvo(true, {}, {{"teto", 2000}, {"ajuste", 0}});
+        const QString r = d.path(), arq = r + "/etc/cyan-skillfish-governor-smu/config.toml";
+        criar(arq, "[dbus]\nenabled = true\n\n[[safe-points]]\nfrequency = 2000\nvoltage = 940\n\n[[safe-points]]\nvoltage = 700\nfrequency = 500\n# [[safe-points]]\n# frequency = 900\n# voltage = 1\n\n[[safe-points]]\nfrequency = 1500\nvoltage = 880\n[[safe-points]]\nfrequency = 2350\nvoltage = 1130\n");
+        Hardware hw(r);
+        Overclock o(&hw, d.path() + "/dados", r);
+        QVariantList p = o.pontosSalvos();
+        QCOMPARE(mhz(p), (QList<int>{500, 1500, 2000}));
+        QCOMPARE(mv(p), (QList<int>{700, 880, 940}));
+        // Só a máxima: a curva padrão esticada, com o último exato.
+        p = Overclock::soMaximo(p, 1000);
+        QCOMPARE(mv(p), (QList<int>{700, 931, 1000}));
+        QCOMPARE(mv(Overclock::soMaximo(p, 960)), (QList<int>{700, 900, 960}));
+        // Outra frequência máxima.
+        QCOMPARE(mhz(Overclock::comTopo(p, 1800)), (QList<int>{500, 1500, 1800}));
+        const QVariantList maior = Overclock::comTopo(p, 2150);
+        QCOMPARE(mhz(maior), (QList<int>{500, 1500, 2000, 2050, 2100, 2125, 2150}));
+        QCOMPARE(mv(maior), (QList<int>{700, 931, 1000, 1000, 1000, 1020, 1035}));
+        // Ponto a ponto: os vizinhos acompanham, e nada passa dos limites.
+        QCOMPARE(mv(Overclock::trocar(p, 1, 1050)), (QList<int>{700, 1050, 1050}));
+        QCOMPARE(mv(Overclock::trocar(p, 2, 900)), (QList<int>{700, 900, 900}));
+        QCOMPARE(mv(Overclock::trocar(p, 2, 5000)), (QList<int>{700, 931, Overclock::TETO_MV}));
+        QCOMPARE(mv(Overclock::trocar(p, 0, 10)).first(), 700);
+        QCOMPARE(Overclock::trocar(p, 9, 800), p);
+        // Sem safe points no arquivo: os do governador.
+        criar(arq, "[dbus]\nenabled = true\n");
+        QCOMPARE(mv(o.pontosSalvos()).last(), 960);
+        // Outro programa trocou a tabela salva.
+        criar(arq, "[[safe-points]]\nfrequency = 500\nvoltage = 700\n[[safe-points]]\nfrequency = 2000\nvoltage = 980\n");
+        o.definirSalvo(true, {}, {{"pontos", QVariantList{QVariantList{500, 700}, QVariantList{2000, 980}}}});
         QVERIFY(o.divergencias().isEmpty());
+        o.definirSalvo(true, {}, {{"pontos", QVariantList{QVariantList{500, 700}, QVariantList{2000, 1000}}}});
+        QCOMPARE(o.divergencias().size(), 1);
+        QCOMPARE(o.divergencias()[0].toMap()["chave"].toString(), "tensao");
+        // A tabela de fábrica do serviço tem de ser a mesma que a tela mostra.
+        QProcess p2;
+        p2.start("python3", {"-I", "-B", "-c", "import importlib.util as u, sys; s = u.spec_from_file_location('a', sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)\nprint(m.TETO_MV, *(f'{f}:{v}' for f, v in m.FABRICA))", PASTA_FONTE "/dados/servico/ajudante.py"});
+        QVERIFY(p2.waitForFinished(10000));
+        QStringList nossa{QString::number(Overclock::TETO_MV)};
+        for (const auto &x : Overclock::fabrica()) nossa << QString("%1:%2").arg(x.mhz).arg(x.mv);
+        QCOMPARE(QString::fromUtf8(p2.readAll()).trimmed(), nossa.join(' '));
     }
     void quadrosPorSegundo()
     {
@@ -2332,7 +2330,8 @@ private slots:
         QCOMPARE(n[0].toMap()["uso"].toInt(), 100);
         QCOMPARE(n[7].toMap()["uso"].toInt(), 25);
         QCOMPARE(n[7].toMap()["mhz"].toInt(), 3151);
-        QCOMPARE(h.leituras()["cpuMhz"].toInt(), 3151);
+        QCOMPARE(h.leituras()["cpuMhz"].toInt(), 3056);      // média pelo trabalho de cada um
+        QCOMPARE(h.leituras()["cpuPico"].toInt(), 100);
     }
     void clockDaCpu()
     {
@@ -3243,6 +3242,101 @@ private slots:
         QCOMPARE(Protons::todas().size(), 13);
     }
 
+    void protonPadraoERemover()
+    {
+        QTemporaryDir d;
+        const QString steam = d.path() + "/steam", ct = steam + "/compatibilitytools.d", apps = d.path() + "/ssd/steamapps", comum = apps + "/common";
+        auto proton = [](const QString &p) { criar(p + "/proton", "x"); criar(p + "/toolmanifest.vdf", "x"); };
+        proton(ct + "/GE-Proton11-1");
+        proton(ct + "/GE-Proton10-2");
+        proton(comum + "/Proton 9.0");
+        proton(comum + "/Proton Solto");
+        criar(comum + "/Jogo/save", "não apague");
+        criar(apps + "/appmanifest_2805730.acf", "\"AppState\" { \"appid\" \"2805730\" \"installdir\" \"Proton 9.0\" }");
+        criar(apps + "/appmanifest_10.acf", "\"AppState\" { \"appid\" \"10\" \"installdir\" \"Jogo\" }");
+        bool aberta = true;
+        QStringList pedidos, avisos;
+        Rede rede;
+        Protons p(&rede, d.path() + "/cache", [&] { return steam; }, [&] { return QStringList{comum}; });
+        p.definirSteam([&] { return aberta; }, [&](const QString &u) { pedidos << u; });
+        connect(&p, &Protons::avisou, this, [&](const QString &t) { avisos << t; });
+        auto ids = [&] { QStringList l; p.atualizar(); for (const QVariant &v : p.instalados()) l << v.toMap()["id"].toString(); return l; };
+        QCOMPARE(ids().first(), "GE-Proton11-1");
+        QVERIFY(p.instalados()[0].toMap()["padrao"].toBool() && !p.instalados()[1].toMap()["padrao"].toBool());
+        p.remover("GE-Proton11-1");                       // a padrão não sai
+        QVERIFY(QFile::exists(ct + "/GE-Proton11-1/proton") && avisos.last().contains("padrão"));
+        Proton::definirPadrao("GE-Proton10-2");
+        QCOMPARE(ids().first(), "GE-Proton10-2");
+        QCOMPARE(Proton::escolher(Proton::versoes({steam}, {comum}, {}), "").id, "GE-Proton10-2");
+        QCOMPARE(Proton::escolher(Proton::versoes({steam}, {comum}, {}), "GE-Proton11-1").id, "GE-Proton11-1");
+        p.remover("GE-Proton10-2");
+        p.remover("GE-Proton11-1");
+        QVERIFY(QFile::exists(ct + "/GE-Proton10-2/proton") && !QFile::exists(ct + "/GE-Proton11-1"));
+        // Da Steam: com ela aberta, quem apaga é ela
+        p.remover("Proton 9.0");
+        QCOMPARE(pedidos, QStringList{"steam://uninstall/2805730"});
+        QVERIFY(QFile::exists(comum + "/Proton 9.0/proton"));
+        aberta = false;
+        p.remover("Proton 9.0");
+        QVERIFY(!QFile::exists(comum + "/Proton 9.0") && !QFile::exists(apps + "/appmanifest_2805730.acf"));
+        QVERIFY(QFile::exists(apps + "/appmanifest_10.acf") && QFile::exists(comum + "/Jogo/save"));
+        p.remover("Proton Solto");                        // sem registro na Steam, não mexe
+        QVERIFY(QFile::exists(comum + "/Proton Solto/proton"));
+        // A padrão sumiu por fora: volta a escolha automática
+        Proton::definirPadrao("nao-existe");
+        QCOMPARE(ids().first(), "GE-Proton10-2");
+        Proton::definirPadrao({});
+    }
+    void easyAntiCheat()
+    {
+        QTemporaryDir d;
+        const QString j = d.path() + "/jogos", comum = d.path() + "/common";
+        criar(j + "/a/EasyAntiCheat/EasyAntiCheat_EOS_Setup.exe", "x");
+        criar(j + "/b/start_protected_game.exe", "x");
+        criar(j + "/c/Jogo/Binaries/Win64/EasyAntiCheat_x64.dll", "x");
+        criar(j + "/e/jogo.exe", "x");
+        criar(j + "/f/1/2/3/4/5/6/EasyAntiCheat/x", "x");
+        for (const char *x : {"a", "b", "c"}) QVERIFY2(AntiCheat::usa(j + '/' + x), x);
+        for (const char *x : {"e", "f", "nada"}) QVERIFY2(!AntiCheat::usa(j + '/' + x), x);
+        const QJsonArray l = QJsonDocument::fromJson(R"([{"name":"Jogo: Bom™","status":"Supported","storeIds":{"steam":"77"}},{"name":"Fortnite","status":"Denied","storeIds":{"epic":{"namespace":"fn"}}},{"name":"Talvez","status":"Planned","storeIds":[]}])").array();
+        QCOMPARE(AntiCheat::aceita(l, "outro nome", 77), "sim");
+        QCOMPARE(AntiCheat::aceita(l, "JOGO BOM", 0), "sim");
+        QCOMPARE(AntiCheat::aceita(l, "Fortnite", 0), "nao");
+        QCOMPARE(AntiCheat::aceita(l, "Talvez", 0), "");
+        QCOMPARE(AntiCheat::aceita(l, "Desconhecido", 5), "");
+        const QByteArray catalogo = "[{\"name\":\"x\",\"url\":\"https://a/b\"},{\"name\":\"eac_runtime\",\"url\":\"https://c/eac.tar.xz\"}]";
+        QCOMPARE(AntiCheat::enderecoDe(catalogo), "https://c/eac.tar.xz");
+        for (const char *u : {"http://c/eac.tar.xz", "file:///etc/passwd", "https://eu:senha@c/x"}) QVERIFY2(AntiCheat::enderecoDe(QByteArray(catalogo).replace("https://c/eac.tar.xz", u)).isEmpty(), u);
+        Rede rede;
+        AntiCheat a(&rede, d.path() + "/dados", [&] { return QStringList{comum}; });
+        QVERIFY(a.estado().isEmpty() && a.runtime().isEmpty());
+        // O pacote do catálogo tem uma pasta por cima.
+        criar(d.path() + "/dados/anticheat/eac/v2/lib64/easyanticheat_x64.so", "não é um programa");
+        QVERIFY(a.estado().isEmpty());
+        criar(d.path() + "/dados/anticheat/eac/v2/lib64/easyanticheat_x64.so", "\x7f" "ELF...");
+        QCOMPARE(a.estado(), "nosso");
+        QCOMPARE(a.runtime(), d.path() + "/dados/anticheat/eac");
+        criar(d.path() + "/p/eac_runtime/v2/lib64/easyanticheat_x64.so", "\x7f" "ELF...");
+        QCOMPARE(AntiCheat::conferir(d.path() + "/p"), d.path() + "/p/eac_runtime");
+        // O pacote baixado: um errado não tira o que já havia, e o certo entra no lugar.
+        auto pacote = [&](const QString &pasta) { QProcess t; t.start("tar", {"cJf", d.path() + "/x.tar.xz", "-C", pasta, "."}); t.waitForFinished(); QFile f(d.path() + "/x.tar.xz"); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };
+        QSignalSpy s(&a, &AntiCheat::avisou);
+        a.receber(pacote(j), true);
+        QTRY_COMPARE(s.size(), 1);
+        QVERIFY(s[0][1].toBool() && a.estado() == "nosso");
+        criar(d.path() + "/p/eac_runtime/v2/lib64/easyanticheat_x64.so", "\x7f" "ELF novo");
+        a.receber(pacote(d.path() + "/p"), true);
+        QTRY_COMPARE(s.size(), 2);
+        QVERIFY2(!s[1][1].toBool(), qPrintable(s[1][0].toString()));
+        QFile novo(d.path() + "/dados/anticheat/eac/v2/lib64/easyanticheat_x64.so");
+        QVERIFY(novo.open(QIODevice::ReadOnly) && novo.readAll() == "\x7f" "ELF novo");
+        QCOMPARE(QDir(d.path() + "/dados/anticheat").entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{"eac"});
+        // O da Steam vale mais: é ela que o mantém atualizado.
+        criar(comum + "/Proton EasyAntiCheat Runtime/v2/lib64/easyanticheat_x64.so", "\x7f" "ELF...");
+        QCOMPARE(a.estado(), "steam");
+        QCOMPARE(a.runtime(), comum + "/Proton EasyAntiCheat Runtime");
+    }
+
     void protonsInstalar()
     {
         QTemporaryDir d;
@@ -3279,7 +3373,12 @@ private slots:
         p.remover("../fora");
         p.remover("solto-1");
         p.remover("GE-Proton99-1");
-        QTRY_COMPARE(QDir(ct).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size(), 0);
+        QTRY_COMPARE(QDir(ct).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{"GE-Proton99-1"});     // a última é a padrão
+        criar(ct + "/proton-cachyos-1/proton", "x");                 // agora há outra padrão
+        criar(ct + "/proton-cachyos-1/toolmanifest.vdf", "x");
+        p.atualizar();
+        p.remover("GE-Proton99-1");
+        QTRY_COMPARE(QDir(ct).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{"proton-cachyos-1"});
         QVERIFY(QFile::exists(fora + "/importante") && QFile::exists("/usr"));
 
         // Baixar: conexão que cai, pausa durante um jogo, soma errada, cancelar
@@ -3343,7 +3442,7 @@ private slots:
         QTRY_VERIFY(p.baixa()["feito"].toLongLong() > 100000);
         p.cancelar();
         QVERIFY(p.baixa().isEmpty());
-        QTRY_COMPARE(QDir(ct).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size(), 0);
+        QTRY_COMPARE(QDir(ct).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{"proton-cachyos-1"});
         // Pacote trocado no caminho
         devagar = false;
         lista(QByteArray(64, 'b'));
@@ -3355,7 +3454,7 @@ private slots:
         q.instalar("proton-ge", "GE-Proton99-1");
         QTRY_VERIFY_WITH_TIMEOUT(q.baixa().isEmpty(), 15000);
         QVERIFY2(aviso.contains("diferente do original"), qPrintable(aviso));
-        QCOMPARE(QDir(ct).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size(), 0);
+        QCOMPARE(QDir(ct).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{"proton-cachyos-1"});
     }
 };
 QTEST_MAIN(Testes)

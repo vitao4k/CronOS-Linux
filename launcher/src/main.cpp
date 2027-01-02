@@ -8,6 +8,7 @@
 #include "visualc.h"
 #include "volta.h"
 #include "ampliador.h"
+#include "anticheat.h"
 #include "aplicativos.h"
 #include "armazenamento.h"
 #include "conexoes.h"
@@ -43,6 +44,7 @@
 #include "lojarecomp.h"
 #include "memoria.h"
 #include "otimizacao.h"
+#include "proton.h"
 #include "protons.h"
 #include "recomp.h"
 #include "unidades.h"
@@ -290,6 +292,10 @@ int main(int argc, char **argv)
 
     // ---- Proton ----
     Protons protons(&rede, cache, [&] { return steam.raiz(); }, [&] { return steam.bibliotecas(); });
+    protons.definirSteam([&] { steam.verificarAberta(); return steam.aberta(); }, [&](const QString &u) { executor.abrirSteam(u); });
+    auto padraoDoProton = [&] { Proton::definirPadrao(ajustes.valor("protonPadrao").toString()); };
+    padraoDoProton();
+    QObject::connect(&ajustes, &Ajustes::trocou, &protons, [&, padraoDoProton](const QString &k) { if (k == "protonPadrao") { padraoDoProton(); protons.atualizar(); } });
     protons.atualizar();
     auto pausarProton = [&] { protons.pausar(executor.ativo() && ajustes.valor("pausarDownloads", true).toBool()); };
     QObject::connect(&executor, &Executor::mudou, &protons, pausarProton);
@@ -327,10 +333,23 @@ int main(int argc, char **argv)
         }
         return r;
     });
+    // ---- EasyAntiCheat ----
+    AntiCheat antiCheat(&rede, dados, [&] { return steam.bibliotecas(); });
+    antiCheat.definirJogos([&] {
+        QList<Ampliador::Local> r;
+        for (const QVariant &v : biblioteca.jogos("todos", {})) {
+            const QVariantMap i = v.toMap();
+            if (i["execucao"] != "nativo" && i["origem"] != "recomp") r << Ampliador::Local{i["id"].toString(), i["nome"].toString(), localDe(i).pasta, {}};
+        }
+        return r;
+    });
+    QObject::connect(&executor, &Executor::mudou, &antiCheat, [&] { antiCheat.pausar(executor.ativo()); });
+    QTimer::singleShot(60000, &antiCheat, [&] { if (!executor.ativo()) antiCheat.procurar(); });
     executor.definirExtras([&](const QVariantMap &i) {
         QList<QPair<QString, QString>> l;
         const QString id = i["id"].toString();
         if (i["origem"] == "steam") return l;       // os da Steam recebem o ambiente dela
+        if (i["execucao"] != "nativo" && i["origem"] != "recomp") if (const QString e = antiCheat.runtime(); !e.isEmpty()) l << qMakePair(QString("PROTON_EAC_RUNTIME"), e);
         QStringList dlls;
         if (const QString d = ampliador.dll(id); !d.isEmpty()) dlls << d + "=n,b";
         if (i["execucao"] == "proton") if (const QString d = VisualC::preferencia(localDe(i).windows); !d.isEmpty()) dlls << d;
@@ -381,7 +400,7 @@ int main(int argc, char **argv)
         int doKernel = 0;
         for (const QVariant &x : s["cusKernel"].toList()) doKernel += 2 * int(qPopulationCount(quint32(x.toInt())));
         unidades.definirSalvas(s["cus"].toInt(), doKernel);
-        overclock.definirSalvo(ajudante.pronto(), s["gpu"].toMap(), s["tabela"].toMap());
+        overclock.definirSalvo(ajudante.pronto(), s["gpu"].toMap(), s["tensao"].toMap());
     };
     repassar();
     QObject::connect(&ajudante, &Ajudante::mudou, &app, repassar);
@@ -600,6 +619,7 @@ int main(int argc, char **argv)
     qmlRegisterSingletonInstance(uri, 1, 0, "Hardware", &hardware);
     qmlRegisterSingletonInstance(uri, 1, 0, "Telas", &telas);
     qmlRegisterSingletonInstance(uri, 1, 0, "Ampliador", &ampliador);
+    qmlRegisterSingletonInstance(uri, 1, 0, "AntiCheat", &antiCheat);
     qmlRegisterSingletonInstance(uri, 1, 0, "OpcoesSteam", &opcoesSteam);
     qmlRegisterSingletonInstance(uri, 1, 0, "SteamLeve", &steamLeve);
     qmlRegisterSingletonInstance(uri, 1, 0, "VisualC", &visualC);

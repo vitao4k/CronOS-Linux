@@ -26,12 +26,12 @@ class Overclock : public QObject {
     Q_PROPERTY(int limiteTemp READ limiteTemp NOTIFY mudou)
     Q_PROPERTY(int faltam READ faltam NOTIFY contagem)           // segundos até desfazer; 0 = nada em teste
     Q_PROPERTY(QString aviso READ aviso NOTIFY mudou)
-    Q_PROPERTY(QVariantList divergencias READ divergencias NOTIFY mudou)   // salvo x valendo: [{ chave: gpu | tabela, salvo, real, motivo }]
+    Q_PROPERTY(QVariantList divergencias READ divergencias NOTIFY mudou)   // salvo x valendo: [{ chave: gpu | tensao, salvo, real, motivo }]
 public:
-    static constexpr int TETO_MHZ = 2230, TETO_MV = 1085, TETO_TEMP = 85, PERIGO = 90, PRAZO = 20;
+    static constexpr int TETO_MHZ = 2230, TETO_MV = 1125, TETO_TEMP = 85, PERIGO = 90, PRAZO = 20;
 
     Overclock(Hardware *hw, const QString &pasta, const QString &raiz = {}, bool servico = false, QObject *pai = nullptr);
-    void definirSalvo(bool servico, const QVariantMap &gpu, const QVariantMap &tabela);   // o que o serviço de ajustes guardou
+    void definirSalvo(bool servico, const QVariantMap &gpu, const QVariantMap &tensao);   // o que o serviço de ajustes guardou
     QVariantList divergencias() const { return m_divergencias; }
 
     QString estado() const { return m_estado; }
@@ -54,10 +54,14 @@ public:
 
     // ---- Ajuste avançado: tensões e pontos acima de 2000 MHz. Quem muda o arquivo do governador é o serviço de ajustes.
     struct Ponto { int mhz, mv; };
-    static QList<Ponto> tabela(int teto, int ajusteMv);
-    Q_INVOKABLE QVariantList pontos(int teto, int ajusteMv) const;
-    static QVariantMap lerTabela(const QString &config);             // { teto, ajuste }: o que está salvo no arquivo do governador
-    Q_INVOKABLE QVariantMap avancadoSalvo() const;
+    static QList<Ponto> fabrica();                                   // a tabela que vem com o governador
+    Q_INVOKABLE static int padrao(int mhz);                          // a tensão dela nessa frequência
+    static QList<Ponto> lerPontos(const QString &config);            // os safe points do config.toml, até o teto
+    // Para a tela: listas de { mhz, mv }, sempre subindo.
+    Q_INVOKABLE QVariantList pontosSalvos() const;
+    Q_INVOKABLE static QVariantList comTopo(const QVariantList &pontos, int topo);            // os mesmos, terminando em outra frequência
+    Q_INVOKABLE static QVariantList soMaximo(const QVariantList &pontos, int mv);             // a curva padrão, esticada até esta tensão no último
+    Q_INVOKABLE static QVariantList trocar(const QVariantList &pontos, int qual, int mv);     // muda um; os vizinhos acompanham se precisar
     Q_INVOKABLE QString comandoInstalar() const;       // "servico" = pelo serviço de ajustes; "" = não sei nesta distro
 
 signals:
@@ -84,6 +88,6 @@ private:
     Alvo m_antes, m_confirmado, m_teste;
     QTimer m_prazo, m_vigia;
     bool m_religar = false;
-    QVariantMap m_salvo, m_tabela;
+    QVariantMap m_salvo, m_tensao;
     QVariantList m_divergencias;
 };

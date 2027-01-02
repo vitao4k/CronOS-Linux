@@ -38,7 +38,7 @@ import subprocess
 import sys
 import time
 
-VERSAO = 10
+VERSAO = 11
 AQUI = pathlib.Path(__file__).resolve().parent
 RAIZ = pathlib.Path(os.environ.get("CRONOS_AJUDANTE_RAIZ", "/"))      # outra pasta no lugar de "/", só nos testes
 TESTE = "CRONOS_AJUDANTE_RAIZ" in os.environ
@@ -55,7 +55,7 @@ AMBIENTE = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "LC_ALL"
 if TESTE:
     AMBIENTE |= {k: v for k, v in os.environ.items() if k.startswith("CRONOS_") or k in ("PATH", "BASH_ENV")}
 
-TETO_MHZ, TETO_MV, TETO_GRAUS = 2230, 1085, 85
+TETO_MHZ, TETO_MV, TETO_GRAUS = 2230, 1125, 85
 # Tabela de fábrica do governador, com os pontos extras que ele traz desligados. A mesma de src/overclock.cpp.
 FABRICA = ((500, 700), (1000, 800), (1175, 850), (1500, 900), (1600, 910), (1700, 920), (1850, 930), (2000, 960),
            (2050, 980), (2100, 1000), (2125, 1020), (2150, 1035), (2200, 1050), (2230, 1085))
@@ -185,7 +185,7 @@ class Conversa:
         return self.recados() if chegou else []
 
     def perguntar(self, minutos, **k):
-        """Pergunta e espera. Sem resposta, com a conexão caída ou com "cancelar", vale não."""
+        """Pergunta e espera. Sem resposta, com a conexão caída ou com "cancelar", vale não. "minha" = a segunda opção de sim."""
         self.dizer(t="pergunta", minutos=minutos, **k)
         fim = time.monotonic() + minutos * 60
         while time.monotonic() < fim and not self.caiu:
@@ -195,7 +195,7 @@ class Conversa:
             sel.close()
             for x in self.recados():
                 if "responder" in x or x.get("cancelar"):
-                    return x.get("responder") is True
+                    return "minha" if x.get("responder") == "minha" else x.get("responder") is True
         return False
 
 
@@ -221,6 +221,11 @@ def rodar(c, comando, teste=False, erros=None, entrada=None, firme=False):
     def tratar(l):
         nonlocal fim, ultima, salvo
         t = l.decode(errors="replace").rstrip()
+        # Um recado pode vir depois de um texto sem fim de linha ("3700 MHz ... ").
+        antes, tem, recado = t.partition("\x1e")
+        if tem and antes.strip():
+            c.dizer(t="linha", x=antes)
+        t = tem + recado if tem else t
         if t.startswith("\x1e"):
             try:
                 x = json.loads(t[1:])
@@ -445,18 +450,13 @@ def gpu_desligar():
 
 
 # ---- GPU: tabela de tensão e correção do clock (arquivo do governador) ----
-def tabela(teto, ajuste):
-    piso, l = 700, []
-    for mhz, mv in FABRICA:
-        if mhz > teto:
-            break
-        mv = min(TETO_MV, max(piso, mv + (ajuste if mhz >= 1000 else 0)))
-        piso = mv                                   # a tensão nunca pode cair quando a frequência sobe
-        l.append((mhz, mv))
-    return l
+def pontos_bons(v):
+    """[[MHz, mV], ...], subindo. A tensão nunca pode cair quando a frequência sobe."""
+    return (type(v) is list and 2 <= len(v) <= 24 and all(type(p) is list and len(p) == 2 and all(type(x) is int for x in p) for p in v)
+            and all(350 <= f <= TETO_MHZ and 700 <= mv <= TETO_MV for f, mv in v) and all(a[0] < b[0] and a[1] <= b[1] for a, b in zip(v, v[1:])))
 
 
-def config_com_tabela(atual, teto, ajuste):
+def config_com_tabela(atual, pontos):
     saida, ponto, dbus, tem, ligou = [], False, False, False, False
     for linha in atual.split("\n"):
         t = linha.strip()
@@ -480,7 +480,7 @@ def config_com_tabela(atual, teto, ajuste):
     if not tem:
         saida += ["", "[dbus]", "enabled = true"]
     saida += ["", "# Tabela gerada pelo CronOS Launcher"]
-    for mhz, mv in tabela(teto, ajuste):
+    for mhz, mv in pontos:
         saida += ["[[safe-points]]", f"frequency = {mhz}", f"voltage = {mv}", ""]
     return "\n".join(saida)
 
@@ -524,9 +524,20 @@ def ultimo_erro():
     return (r.stdout.strip().splitlines() or ["sem explicação"])[-1][:200]
 
 
-def gpu_tabela(c, teto, ajuste):
+def gpu_tensao(c, modo, pontos, segundos):
+    atual = ler_config_gpu()
+    DADOS.mkdir(parents=True, exist_ok=True)
+    # O diário mostra em que ponto o PC parou, se travar.
+    with open(DADOS / "tensao-diario.txt", "w") as erros:
+        os.fchmod(erros.fileno(), 0o644)
+        ok, texto, medido = rodar(c, [sys.executable, "-I", "-B", str(AQUI / "tensao.py"), "testar", str(segundos), modo, *(f"{f}:{v}" for f, v in pontos)], True, erros)
+    if not ok or not medido:
+        raise Parar(texto or "O teste de tensão não terminou.")
+    medidas = medido["pontos"]
+    recomendada = [[x["mhz"], x["recomendada"]] for x in medidas]
+    minha = all(x["passou"] == x["pedida"] for x in medidas) and recomendada != pontos
     # A tabela nova roda primeiro de um lugar que some ao reiniciar (/run). Se travar, é só religar o PC.
-    nova = config_com_tabela(ler_config_gpu(), teto, ajuste)
+    nova = config_com_tabela(atual, recomendada)
     teste, sobre = RAIZ / "run/cronos-bc250/config.toml", RAIZ / f"run/systemd/system/{GOVERNADOR}.service.d/cronos.conf"
     programa = shutil.which(GOVERNADOR, path=AMBIENTE["PATH"] + ":/usr/local/bin")
     if not programa:
@@ -541,19 +552,38 @@ def gpu_tabela(c, teto, ajuste):
         time.sleep(0.1 if TESTE else 3)
         if not systemctl("is-active", "--quiet", GOVERNADOR):
             raise Parar(f"O governador não aceitou a tabela: {ultimo_erro()}")
-        manter = c.perguntar(30, tipo="tabela", mhz=tabela(teto, ajuste)[-1][0], mv=tabela(teto, ajuste)[-1][1])
+        manter = c.perguntar(60, tipo="tensao", modo=modo, mhz=recomendada[-1][0], mv=recomendada[-1][1], graus=medido["graus"], pontos=medidas, minha=minha)
+        if manter == "minha" and not minha:
+            manter = False
         if manter:
+            final = pontos if manter == "minha" else recomendada
             guardar_original()
-            gravar(CONFIG_GPU, nova)
-            salvar(tabela={"teto": teto, "ajuste": ajuste})
+            gravar(CONFIG_GPU, config_com_tabela(atual, final))
+            salvar(tabela=None, tensao={"modo": modo, "pontos": final, "lidas": {str(x["mhz"]): x["lida"] for x in medidas}})
     finally:
         for x in (sobre, teste):
             x.unlink(missing_ok=True)
         systemctl("daemon-reload")
         systemctl("restart", GOVERNADOR)
     if not manter:
-        raise Parar("A tabela de tensão voltou à anterior. Nada foi salvo.")
-    return f"Tabela de tensão salva: até {teto} MHz" + (f", com {ajuste} mV." if ajuste else ".") + " Vale agora e sempre que o PC ligar."
+        raise Parar("A tensão da GPU voltou à anterior. Nada foi salvo.")
+    return f"Tensão da GPU salva: {final[-1][1]} mV em {final[-1][0]} MHz. Vale agora e sempre que o PC ligar."
+
+
+def gpu_tensao_padrao(c):
+    """A tabela de fábrica, até 2000 MHz. Não precisa de teste: é a mais segura das que o governador traz."""
+    atual, pontos = ler_config_gpu(), [[f, v] for f, v in FABRICA if f <= 2000]
+    guardar_original()
+    gravar(CONFIG_GPU, config_com_tabela(atual, pontos))
+    systemctl("restart", GOVERNADOR)
+    time.sleep(0.1 if TESTE else 3)
+    if not systemctl("is-active", "--quiet", GOVERNADOR):
+        motivo = ultimo_erro()
+        gravar(CONFIG_GPU, atual)
+        systemctl("restart", GOVERNADOR)
+        raise Parar(f"O governador não aceitou a tabela: {motivo}")
+    salvar(tabela=None, tensao=None)
+    return "A GPU voltou à tabela de tensão padrão, até 2000 MHz."
 
 
 def gpu_clock(c):
@@ -753,7 +783,8 @@ PEDIDOS = {
     "cu-fabrica": (lambda c: cus(c, "fabrica"), {}, {}, True),
     "gpu-perfil": (gpu_perfil, {"perfil": um_de("padrao", "silencioso", "desempenho", "manual")}, {"min": faixa(200, TETO_MHZ), "max": faixa(200, TETO_MHZ), "temp": faixa(65, TETO_GRAUS)}, True),
     "gpu-reaplicar": (gpu_reaplicar, {}, {}, True),
-    "gpu-tabela": (gpu_tabela, {"teto": faixa(2000, TETO_MHZ), "ajuste": faixa(-50, 0)}, {}, True),
+    "gpu-tensao": (gpu_tensao, {"modo": um_de("pontos", "maximo"), "pontos": pontos_bons, "segundos": faixa(5, 300)}, {}, True),
+    "gpu-tensao-padrao": (gpu_tensao_padrao, {}, {}, True),
     "gpu-clock": (gpu_clock, {}, {}, True),
     "governador-ligar": (governador_ligar, {}, {}, True),
     "governador-instalar": (governador_instalar, {}, {}, True),

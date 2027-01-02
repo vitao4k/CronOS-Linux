@@ -10,7 +10,7 @@ AQUI=$(cd "$(dirname "$0")" && pwd)
 DEST=${CRONOS_AJUDANTE_DEST:-/usr/local/libexec/cronos}; UNI=${CRONOS_AJUDANTE_UNIDADES:-/etc/systemd/system}      # um pacote de distro usa /usr/lib
 ETC=/etc/cronos; VAR=/var/lib/cronos
 UNIDADES="cronos-ajudante.socket cronos-ajudante@.service cronos-gpu.service cronos-temperatura.service cronos-abertura.service"
-ARQUIVOS="instalar.sh ajudante.py jogo.py temperatura.py sistema.py versoes-bc250.txt abertura.py abertura-720.xz abertura-1080.xz abertura-1440.xz abertura-2160.xz swap.sh cpu.py cu.py registros.py carga-cpu carga-gpu"
+ARQUIVOS="instalar.sh ajudante.py jogo.py temperatura.py sistema.py versoes-bc250.txt abertura.py abertura-720.xz abertura-1080.xz abertura-1440.xz abertura-2160.xz swap.sh cpu.py cu.py registros.py tensao.py carga-cpu carga-gpu"
 VERSAO_SISTEMA=1.1                           # a do CronOS, e não a do launcher
 erro() { echo "Não deu certo: $*"; exit 1; }
 [ "$(id -u)" = 0 ] || erro "precisa de administrador."

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(cronos-launcher VERSION 1.5.1 LANGUAGES CXX)
+project(cronos-launcher VERSION 1.6.0 LANGUAGES CXX)
 
 # O nome do sistema fica SÓ aqui. Para trocar: cmake -DNOME_SISTEMA="Outro Nome" ...
 set(NOME_SISTEMA "CronOS" CACHE STRING "Nome mostrado na interface")
@@ -23,7 +23,7 @@ qt_standard_project_setup()
 # Lógica separada da interface, para poder ser testada sozinha.
 qt_add_library(cronos_nucleo STATIC
   src/ajustes.h src/ajustes.cpp src/ajudante.cpp src/opcoessteam.cpp src/steamleve.cpp src/visualc.cpp
-  src/ampliador.h src/ampliador.cpp
+  src/ampliador.h src/ampliador.cpp src/anticheat.h src/anticheat.cpp
   src/aplicativos.h src/aplicativos.cpp
   src/armazenamento.h src/armazenamento.cpp
   src/arquivos.h src/arquivos.cpp
@@ -76,6 +76,7 @@ qt_add_library(cronos_nucleo STATIC
 # Teste de clock da CPU da BC-250: roda com sudo, então é copiado para uma pasta comum na hora de usar.
 file(GLOB BIBLIOTECA_CPU RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS dados/cpu/bc250_smu/*)
 qt_add_resources(cronos_nucleo cpu PREFIX /cpu BASE dados/cpu FILES dados/cpu/cpu.py ${BIBLIOTECA_CPU})
+qt_add_resources(cronos_nucleo gpu PREFIX /gpu BASE dados/gpu FILES dados/gpu/tensao.py)
 qt_add_resources(cronos_nucleo cu PREFIX /cu BASE dados/cu FILES dados/cu/cu.py dados/cu/registros.py)
 qt_add_resources(cronos_nucleo servico PREFIX /servico BASE dados/servico FILES dados/servico/ajudante.py dados/servico/jogo.py dados/servico/temperatura.py dados/servico/sistema.py dados/servico/versoes-bc250.txt dados/servico/papel.jpg dados/servico/papel.js dados/servico/abertura.py dados/servico/abertura-720.xz dados/servico/abertura-1080.xz dados/servico/abertura-1440.xz dados/servico/abertura-2160.xz dados/servico/instalar.sh)
 qt_add_resources(cronos_nucleo steam PREFIX /steam BASE dados/steam FILES dados/steam/jogo)

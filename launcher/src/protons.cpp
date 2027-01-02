@@ -1,6 +1,7 @@
 #include "protons.h"
 #include "proton.h"
 #include "rede.h"
+#include "vdf.h"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -84,7 +85,7 @@ void Protons::atualizar()
         vistos << caminho;
         const QString de = !minha.isEmpty() && QFileInfo(caminho).path() == minha ? "voce"
             : std::any_of(bib.cbegin(), bib.cend(), [&](const QString &b) { return caminho.startsWith(QFileInfo(b).canonicalFilePath() + '/'); }) ? "steam" : "sistema";
-        m_instalados << QVariantMap{{"id", id}, {"nome", nome}, {"caminho", caminho}, {"de", de}, {"proton", proton}, {"bytes", m_bytes.value(caminho, -1)}};
+        m_instalados << QVariantMap{{"id", id}, {"nome", nome}, {"caminho", caminho}, {"de", de}, {"proton", proton}, {"padrao", proton && m_instalados.isEmpty()}, {"bytes", m_bytes.value(caminho, -1)}};
     };
     for (const Proton::Versao &v : Proton::versoes({m_raiz()}, bib)) por(v.id, v.nome, v.caminho, true);
     // Ferramentas da Steam que não são um Proton.
@@ -142,11 +143,29 @@ void Protons::remover(const QString &id)
     for (const QVariant &x : std::as_const(m_instalados)) {
         const QVariantMap m = x.toMap();
         const QString c = m["caminho"].toString();
-        // Só o que está na pasta da pessoa. O que é da Steam ou do sistema, quem tira são eles.
-        if (m["id"] != id || m["de"] != "voce" || QFileInfo(c).path() != QFileInfo(pasta()).canonicalFilePath()) continue;
+        if (m["id"] != id) continue;
+        // A padrão é a que os jogos em Automático usam.
+        if (m["padrao"].toBool()) { emit avisou(tr("%1 é a versão padrão. Escolha outra como padrão antes de remover.").arg(m["nome"].toString()), true); return; }
+        QString manifesto;
+        if (m["de"] == "steam") {
+            // .../steamapps/common/Proton X: o que a Steam sabe dele está em .../steamapps/appmanifest_N.acf
+            const QDir apps(QFileInfo(QFileInfo(c).path()).path());
+            if (QFileInfo(c).path() != apps.filePath("common")) continue;
+            for (const QString &a : apps.entryList({"appmanifest_*.acf"}, QDir::Files))
+                if (Vdf::ler(apps.filePath(a))["appstate"].toMap()["installdir"].toString() == QFileInfo(c).fileName()) manifesto = apps.filePath(a);
+            static const QRegularExpression numero("appmanifest_(\\d+)\\.acf$");
+            const QString n = numero.match(manifesto).captured(1);
+            if (n.isEmpty()) { emit avisou(tr("A Steam não reconhece %1. Remova por ela.").arg(m["nome"].toString()), true); return; }
+            if (m_steamAberta && m_steamAberta()) {
+                if (m_pedirSteam) m_pedirSteam("steam://uninstall/" + n);
+                emit avisou(tr("A Steam está aberta: confirme nela a remoção de %1.").arg(m["nome"].toString()), false);
+                return;
+            }
+        } else if (m["de"] != "voce" || QFileInfo(c).path() != QFileInfo(pasta()).canonicalFilePath()) continue;       // o do sistema, quem tira é ele
         // Primeiro muda de nome: assim some da lista na hora, e um apagar interrompido não deixa um Proton pela metade.
         const QString lixo = QFileInfo(c).path() + "/.cronos-apagando-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
         if (!QDir().rename(c, lixo)) { emit avisou(tr("Não consegui remover %1.").arg(m["nome"].toString()), true); return; }
+        if (!manifesto.isEmpty()) QFile::remove(manifesto);
         m_bytes.remove(c);
         QThreadPool::globalInstance()->start([lixo] { QDir(lixo).removeRecursively(); });
         atualizar();
@@ -502,6 +521,8 @@ static QString abrir(const QString &pacote, const QString &destino, const std::a
     archive_write_close(d.get());
     return {};
 }
+
+QString Protons::abrirPacote(const QString &pacote, const QString &destino) { return abrir(pacote, destino, nullptr); }
 
 QString Protons::montar(const QString &pacote, const QString &destino, const Fonte &f, const QString &tag, QString *nome, const std::atomic_bool *parar)
 {

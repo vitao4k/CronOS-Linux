@@ -51,6 +51,12 @@ class Bc250Smu:
     def q3_0x50_scale_f_vid_curve(s, e): s.g(esc=e)
     def q3_0x8b_set_cpu_max_temperature(s, t): s.g(temp=t)
     def disable_extra_cpu_gpu_voltage(s, x): s.g(extra=not x)
+    def gpu(s, **k): G = R / "gpu.json"; d = json.loads(G.read_text()) if G.exists() else {}; d.update(k); G.write_text(json.dumps({a: b for a, b in d.items() if b})); open(R / "gpu.log", "a").write(json.dumps(k) + "\\n"); return d
+    def force_gfx_freq(s, m): s.gpu(mhz=m)
+    def force_gfx_vid(s, m): s.gpu(mv=m)
+    def unforce_gfx_freq(s): s.gpu(mhz=0)
+    def unforce_gfx_vid(s): s.gpu(mv=0)
+    def q3_0x37_get_current_gpu_voltage(s): d = s.gpu(); return d.get("mv", 0) + M.get("queda", -8)
     def q3_0x36_get_current_cpu_voltage(s): return s.v(ler())
     def q3_0x43_get_core_freq(s, i):
         d = ler(); F.with_name("vezes").write_text(str(n := (int(F.with_name("vezes").read_text()) if F.with_name("vezes").exists() else 0) + 1))
@@ -93,6 +99,10 @@ elif a[0] == "uninstall-service": [os.path.exists(x) and os.remove(x) for x in (
 CARGA_GPU = f'''#!/usr/bin/python3
 import json, os, sys, time
 m = json.load(open("{R}/vivo.json"))["m"]; ruins = json.load(open("{R}/defeitos.json"))
+G = "{R}/gpu.json"
+if os.path.exists(G) and "mhz" in json.load(open(G)):       # teste de tensão: cada frequência precisa de um tanto
+    time.sleep(0.35); g = json.load(open(G)); pede = json.load(open("{R}/precisa.json")) if os.path.exists("{R}/precisa.json") else {{}}
+    sys.exit(pede.get("codigo", 2) if g["mv"] < pede.get(str(g["mhz"]), 0) else 0)
 time.sleep(min(2.0, float(sys.argv[1]) / 20))
 n = sum(bin(x).count("1") for x in m)
 if os.path.exists("{R}/sem-ganho"): n = 12
@@ -116,7 +126,7 @@ def montar(cmdline="", zswap="N", ruins=()):
     por("etc/cyan-skillfish-governor-smu/config.toml", "[gpu-usage]\nfix-metrics = true\n fix-freq = false\n\n[dbus]\nenabled = true\n\n[[safe-points]]\nfrequency = 500\nvoltage = 700\n\n[[safe-points]]\nfrequency = 2000\nvoltage = 1000\n")
     por("etc/cronos/permitidos", "1500\n")
     programa(R / "var/lib/bc250-control-center/bc250-cu-live-manager", FERRAMENTA)
-    for a in (FONTE / "servico/ajudante.py", FONTE / "servico/jogo.py", FONTE / "servico/temperatura.py", FONTE / "servico/sistema.py", FONTE / "servico/versoes-bc250.txt", *(FONTE / "servico").glob("abertura*"), FONTE / "swap/swap.sh", FONTE / "cpu/cpu.py", FONTE / "cu/cu.py", FONTE / "cu/registros.py"):
+    for a in (FONTE / "servico/ajudante.py", FONTE / "servico/jogo.py", FONTE / "servico/temperatura.py", FONTE / "servico/sistema.py", FONTE / "servico/versoes-bc250.txt", *(FONTE / "servico").glob("abertura*"), FONTE / "swap/swap.sh", FONTE / "cpu/cpu.py", FONTE / "cu/cu.py", FONTE / "gpu/tensao.py", FONTE / "cu/registros.py"):
         P.mkdir(exist_ok=True)
         shutil.copy(a, P)
     programa(P / "bc250_smu/__init__.py", SMU)
@@ -202,7 +212,7 @@ vivo = lambda: json.loads(ler("vivo.json"))["m"]
 
 # ---- Quem pode pedir, e o quê ----
 montar()
-x = Pedido({"op": "ola"}).acabar(); caso("ola diz a versão", x["ok"] and x["versao"] == 10, x)
+x = Pedido({"op": "ola"}).acabar(); caso("ola diz a versão", x["ok"] and x["versao"] == 11, x)
 x = Pedido({"op": "ola"}, uid=1500).acabar(); caso("usuário autorizado passa", x["ok"], x)
 q = Pedido({"op": "swap", "uso": 10}, uid=1501); x = q.acabar(); caso("outro usuário é recusado", not x["ok"] and x["codigo"] == "negado" and ler("proc/sys/vm/swappiness") == "180\n" and "recusado: usuário 1501" in q.diario, (x, q.diario))
 for nome, ruim in {"op que não existe": {"op": "rodar", "comando": "id"}, "campo a mais": {"op": "swap", "uso": 10, "arquivo_de": "/etc/shadow"}, "texto no lugar de número": {"op": "swap", "uso": "10; rm -rf /"},
@@ -210,7 +220,7 @@ for nome, ruim in {"op que não existe": {"op": "rodar", "comando": "id"}, "camp
                    "tensão de CPU alta demais": {"op": "cpu-testar", "mhz": 4000, "mv": 1400, "graus": 85}, "clock de CPU alto demais": {"op": "cpu-testar", "mhz": 5000, "mv": 1200, "graus": 85},
                    "falta um campo": {"op": "cpu-testar", "mhz": 4000}, "GPU acima do teto": {"op": "gpu-perfil", "perfil": "manual", "min": 1000, "max": 2400, "temp": 80}, "GPU sem freio": {"op": "gpu-perfil", "perfil": "manual", "min": 1000, "max": 2000, "temp": 95},
                    "GPU invertida": {"op": "gpu-perfil", "perfil": "manual", "min": 2000, "max": 1000, "temp": 80}, "perfil com caminho": {"op": "gpu-perfil", "perfil": "../../x", "min": 1000, "max": 2000, "temp": 80},
-                   "sobretensão da GPU": {"op": "gpu-tabela", "teto": 2100, "ajuste": 50}, "CUs ímpares": {"op": "cu-testar", "cus_": 25, "segundos": 60}, "lista no lugar do pedido": [1], "op que é lista": {"op": ["swap"]}}.items():
+                   "sobretensão da GPU": {"op": "gpu-tensao", "modo": "pontos", "segundos": 10, "pontos": [[500, 700], [2000, 1200]]}, "tensão que cai": {"op": "gpu-tensao", "modo": "pontos", "segundos": 10, "pontos": [[500, 800], [2000, 700]]}, "ponto com texto": {"op": "gpu-tensao", "modo": "pontos", "segundos": 10, "pontos": [[500, 700], ["2000; id", 900]]}, "CUs ímpares": {"op": "cu-testar", "cus_": 25, "segundos": 60}, "lista no lugar do pedido": [1], "op que é lista": {"op": ["swap"]}}.items():
     x = Pedido(ruim).acabar()
     caso(f"recusa: {nome}", not x["ok"] and not ler("placa.json") and not ler("busctl.log") and ler("proc/sys/vm/swappiness") == "180\n" and vivo() == [7] * 4 and not salvo(), x)
 x = Pedido(b"\x00\xff nada\n").acabar(); caso("recusa: lixo", not x["ok"], x)
@@ -477,13 +487,33 @@ pedir(op="gpu-perfil", perfil="desempenho", min=1000, max=2000, temp=85); os.rem
 (R / "governador-mudo").write_text(""); x, _ = pedir(op="gpu-perfil", perfil="manual", min=1000, max=1900, temp=80); caso("GPU: o governador recusou, nada é salvo", not x["ok"] and salvo()["gpu"]["max"] == 2000, x); os.remove(R / "governador-mudo")
 x, _ = pedir(op="gpu-perfil", perfil="padrao"); caso("GPU: padrão apaga o salvo", x["ok"] and "gpu" not in salvo(), x)
 CFG = "etc/cyan-skillfish-governor-smu/config.toml"; antes = ler(CFG)
-q = Pedido({"op": "gpu-tabela", "teto": 2100, "ajuste": -20}); x = q.ate("pergunta", "fim"); caso("tabela: testa sem mexer no arquivo", x["t"] == "pergunta" and x["mhz"] == 2100 and x["mv"] == 980 and ler(CFG) == antes and "voltage = 940" in ler("run/cronos-bc250/config.toml"), x)
-q.mandar(responder=False); x = q.acabar(); caso("tabela: desfazer", not x["ok"] and ler(CFG) == antes and not (R / "run/cronos-bc250/config.toml").exists() and not list((R / "run/systemd").rglob("*.conf")), x)
-q = Pedido({"op": "gpu-tabela", "teto": 2100, "ajuste": -20}); q.ate("pergunta"); q.s.close(); q.p.wait(30); caso("tabela: o launcher caiu, volta", ler(CFG) == antes and not (R / "run/cronos-bc250/config.toml").exists())
-q = Pedido({"op": "gpu-tabela", "teto": 2100, "ajuste": -20}); q.ate("pergunta"); q.mandar(responder=True); x = q.acabar()
-caso("tabela: manter salva e guarda a original", x["ok"] and "frequency = 2100\nvoltage = 980" in ler(CFG) and "fix-metrics = true" in ler(CFG) and ler(CFG + ".antes-do-cronos") == antes and salvo()["tabela"] == {"teto": 2100, "ajuste": -20}, x)
-(R / "governador-quebrado").write_text(""); m = ler(CFG); q = Pedido({"op": "gpu-tabela", "teto": 2200, "ajuste": -10}); x = q.ate("pergunta", "fim"); caso("tabela: o governador não aceitou", x["t"] == "fim" and not x["ok"] and "ponto invalido" in x["x"] and ler(CFG) == m, x)
-os.remove(R / "governador-quebrado"); x, _ = pedir(op="gpu-clock"); caso("clock: sem a correção, deixa como estava", not x["ok"] and ler(CFG) == m, x)
+PT = [[500, 700], [1500, 900], [2000, 960]]; T_ = {"op": "gpu-tensao", "modo": "pontos", "pontos": PT, "segundos": 10}; vivo_ = lambda: not (R / "run/cronos-bc250/config.toml").exists() and not list((R / "run/systemd").rglob("*.conf"))
+gpu_solta = lambda: json.loads(ler("gpu.json")) == {}
+q = Pedido(T_); x = q.ate("pergunta", "fim")
+caso("tensão: lê, recomenda a lida + 5 e nunca menos do que passou", x["t"] == "pergunta" and [(p["mhz"], p["pedida"], p["passou"], p["lida"], p["recomendada"]) for p in x["pontos"]] == [(500, 700, 700, 692, 700), (1500, 900, 900, 892, 900), (2000, 960, 960, 952, 960)] and not x["minha"] and ler(CFG) == antes and "voltage = 960" in ler("run/cronos-bc250/config.toml") and gpu_solta(), (x, q.linhas[-5:]))
+caso("tensão: mostra andamento com a leitura", any("lendo 952 mV" in l.get("x", "") and 0 < l["pct"] < 100 for l in q.linhas if l["t"] == "andamento"), q.linhas)
+ordem = [json.loads(l) for l in ler("gpu.log").splitlines()]; f_ = [next(iter(x)) for x in ordem if x]; caso("tensão: subindo, a tensão entra antes da frequência", f_[:2] == ["mv", "mhz"], ordem[:6])
+q.mandar(responder=False); x = q.acabar(); caso("tensão: desfazer", not x["ok"] and ler(CFG) == antes and vivo_() and "start cyan-skillfish-governor-smu.service" in ler("systemctl.log"), x)
+q = Pedido(T_); q.ate("pergunta"); q.s.close(); q.p.wait(30); caso("tensão: o launcher caiu, volta", ler(CFG) == antes and vivo_())
+q = Pedido(T_); q.ate("andamento"); q.mandar(cancelar=True); x = q.acabar(); caso("tensão: cancelar no meio solta a placa", not x["ok"] and "Cancelado" in x["x"] and gpu_solta() and ler(CFG) == antes, x)
+# Artefato em 2000 MHz com menos de 975: sobe de 5 em 5 até passar
+(R / "precisa.json").write_text('{"2000": 973}'); q = Pedido(T_); x = q.ate("pergunta", "fim"); u = x["pontos"][-1]
+caso("tensão: artefato faz subir de 5 em 5", (u["pedida"], u["passou"], u["lida"], u["recomendada"]) == (960, 975, 967, 975) and not x["minha"] and sum("artefato" in l.get("x", "") for l in q.linhas) == 3, (x, q.linhas))
+q.mandar(responder=True); x = q.acabar(); caso("tensão: salva a recomendada e guarda o arquivo original", x["ok"] and "frequency = 2000\nvoltage = 975" in ler(CFG) and "fix-metrics = true" in ler(CFG) and ler(CFG + ".antes-do-cronos") == antes and salvo()["tensao"]["pontos"] == [[500, 700], [1500, 900], [2000, 975]] and salvo()["tensao"]["lidas"]["2000"] == 967 and "tabela" not in salvo(), (x, salvo()))
+# Um ponto do meio falha no modo "só a máxima": a curva inteira sobe
+(R / "precisa.json").write_text('{"1500": 915}'); q = Pedido(T_ | {"modo": "maximo"}); x = q.ate("pergunta", "fim"); r_ = [p["recomendada"] for p in x["pontos"]]; q.mandar(responder=False); q.acabar()
+caso("tensão: só a máxima, um ponto do meio levanta a curva", r_[1] >= 915 and r_[2] > 975 and r_[0] == 700 and r_ == sorted(r_), x)
+# A placa usa mais do que se pediu: aí a recomendada sobe, e a escolhida também pode ficar
+(R / "precisa.json").unlink(); (R / "modelo.json").write_text('{"queda": 7}'); q = Pedido(T_); x = q.ate("pergunta", "fim"); caso("tensão: lida maior que a pedida", [p["recomendada"] for p in x["pontos"]] == [712, 912, 972] and x["minha"], x)
+q.mandar(responder="minha"); x = q.acabar(); caso("tensão: manter a que eu escolhi", x["ok"] and "frequency = 2000\nvoltage = 960" in ler(CFG) and salvo()["tensao"]["pontos"] == PT, (x, salvo()))
+(R / "modelo.json").write_text('{"queda": 40000}'); q = Pedido(T_); x = q.ate("pergunta", "fim"); q.mandar(responder=False); q.acabar(); (R / "modelo.json").unlink(); caso("tensão: leitura absurda não vira recomendação", [p["recomendada"] for p in x["pontos"]] == [700, 900, 960], x)
+m = ler(CFG); (R / "precisa.json").write_text('{"2000": 5000}'); x, _ = pedir(**T_ | {"pontos": [[500, 700], [2000, 1115]]}); caso("tensão: no limite, desiste sem salvar", not x["ok"] and "1125 mV" in x["x"] and ler(CFG) == m, x)
+(R / "precisa.json").write_text('{"2000": 5000, "codigo": 3}'); x, _ = pedir(**T_); caso("tensão: depois de três travadas, desiste", not x["ok"] and "travou 3 vezes" in x["x"] and ler(CFG) == m and gpu_solta(), x); (R / "precisa.json").unlink()
+(R / "sys/class/hwmon/hwmon1/temp1_input").write_text("93000"); x, _ = pedir(**T_); caso("tensão: para no calor", not x["ok"] and "93 graus" in x["x"] and gpu_solta(), x); (R / "sys/class/hwmon/hwmon1/temp1_input").write_text("70000")
+(R / "run/cronos/jogo.json").write_text("{}"); x, _ = pedir(**T_); caso("tensão: com um jogo aberto, não testa", not x["ok"] and "jogo aberto" in x["x"], x); (R / "run/cronos/jogo.json").unlink()
+(R / "governador-quebrado").write_text(""); q = Pedido(T_ | {"pontos": [[500, 700], [1500, 905], [2000, 960]]}); x = q.ate("pergunta", "fim"); caso("tensão: o governador não aceitou", x["t"] == "fim" and not x["ok"] and "ponto invalido" in x["x"] and ler(CFG) == m and vivo_(), x)
+(R / "governador-quebrado").unlink(); x, _ = pedir(op="gpu-tensao-padrao"); caso("tensão: voltar à padrão", x["ok"] and ler(CFG).count("[[safe-points]]") == 8 and "frequency = 2000\nvoltage = 960" in ler(CFG) and "tensao" not in salvo(), x)
+(R / "tem-correcao").unlink(missing_ok=True); m = ler(CFG); x, _ = pedir(op="gpu-clock"); caso("clock: sem a correção, deixa como estava", not x["ok"] and ler(CFG) == m, x)
 (R / "tem-correcao").write_text(""); x, _ = pedir(op="gpu-clock"); caso("clock: corrigido", x["ok"] and ler(CFG).count("fix-freq") == 1 and "fix-freq = true" in ler(CFG), x)
 
 # ---- Instalação ----
@@ -492,7 +522,7 @@ velho = T / "estado.json"; velho.write_text(json.dumps({"pares": {"0.1.4": "ruim
 inst = lambda *a: subprocess.run(["bash", str(D / "instalar.sh"), *a], env={**AMB, "BASH_ENV": str(T / "env")}, capture_output=True, text=True)
 (T / "env").write_text(f"systemctl() {{ {B}/systemctl \"$@\"; }}\n")
 x = inst("1500", str(velho)); L = R / "usr/local/libexec/cronos"
-caso("instala, e só o administrador pode mudar", x.returncode == 0 and (L / "versao").read_text() == "10\n" and all(f.stat().st_uid == 0 and not f.stat().st_mode & 0o022 for f in [L, *L.rglob("*")]), x.stdout + x.stderr)
+caso("instala, e só o administrador pode mudar", x.returncode == 0 and (L / "versao").read_text() == "11\n" and all(f.stat().st_uid == 0 and not f.stat().st_mode & 0o022 for f in [L, *L.rglob("*")]), x.stdout + x.stderr)
 M = R / "boot/loader/entries"; M.mkdir(parents=True, exist_ok=True); CM = R / "proc/cmdline"; cm0 = CM.read_text() if CM.exists() else None; CM.parent.mkdir(exist_ok=True)
 def boot(cmd):
     for a in ("cronos", "cronos-reserva", "recuperacao"): (M / f"{a}.conf").write_text("title x\noptions  root=UUID=x rw iommu=off usbcore.quirks=a quiet\n")

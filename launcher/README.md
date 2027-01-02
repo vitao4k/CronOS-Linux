@@ -1,4 +1,4 @@
-# CronOS Launcher: versão 1.5.1
+# CronOS Launcher: versão 1.6.0
 
 Modo de jogo do CronOS em C++ e Qt 6/QML. Abre jogos nativos, jogos de Windows pelo Proton, a
 biblioteca da Steam, instala jogos da Epic e da GOG, e agora tem Configurações, Terminal e o
@@ -150,7 +150,14 @@ downloads, contas, energia e sistema. Usa o que o sistema já tem: NetworkManage
 
 Configurações > Imagem > Desempenho na tela. Mostra por cima do jogo FPS, uso e frequência da GPU e da CPU, memória, swap e consumo, nas
 cores do tema. Cada dado pode ser ligado ou desligado. O FPS vem do Gamescope, então só aparece no modo de jogo. Na BC-250, "Memória" é o
-sistema e o vídeo somados, sem a swap, e "Consumo" é o da placa inteira. O MangoHud continua como opção, na mesma página.
+sistema e o vídeo somados, sem a swap, e "Consumo" é o da placa inteira.
+
+- **Uso da GPU (BC-250):** média do último segundo inteiro, com 200 leituras. O governador e o driver olham só um pedaço do segundo, e o
+  número pulava de 0 a 100%.
+- **Frequência da CPU:** média dos núcleos que estão trabalhando. O uso é a média de todas as threads: um jogo que ocupa 5 de 16 mostra
+  uns 30%, com o clock no máximo. "Thread mais ocupada" diz se é o processador que segura o jogo.
+
+ O MangoHud continua como opção, na mesma página.
 
 Com o jogo na tela, o launcher vai para a memória compactada (só com zRAM ligada). Ficam o controle e o medidor.
 
@@ -186,18 +193,25 @@ Precisa do `cyan-skillfish-governor-smu`. Se faltar, a própria tela instala no 
 **Perfis:** Silencioso (1500 MHz), Padrão, Desempenho (2000 MHz) e Manual. O launcher só muda a faixa de frequência e o limite de
 temperatura; a tensão é escolhida pelo governador, que esquece o perfil ao reiniciar. Por isso o `cronos-gpu.service` o aplica de novo.
 
-**Avançado:** libera pontos até 2230 MHz e reduz a tensão em até 50 mV. A tabela nova roda primeiro em um lugar que some ao
-reiniciar, por até 30 minutos. Só é salva se você confirmar, com cópia da antiga em
-`/etc/cyan-skillfish-governor-smu/config.toml.antes-do-cronos`.
+**Tensão:** a tela lê os safe points do `config.toml` do governador. Falta de tensão é a causa mais comum de artefatos.
+
+- **Só a máxima:** você escolhe a tensão da frequência máxima, e as outras acompanham a curva padrão. **Ponto a ponto:** cada uma separada.
+- **O teste** para o governador, prende a GPU em cada frequência, com carga, e confere contas e desenhos. Se um ponto falhar, sobe de
+  5 em 5 mV até passar. Para com 92 graus, ou se a placa travar três vezes.
+- **Recomendada:** a tensão lida durante a carga mais 5 mV, e nunca menos do que a que passou. Sob carga, a lida costuma ficar abaixo
+  da pedida: só "lida + 5" poderia virar falta de tensão.
+- A tabela nova roda primeiro em um lugar que some ao reiniciar, por até 60 minutos. Só é salva se você confirmar, com cópia da antiga em
+  `/etc/cyan-skillfish-governor-smu/config.toml.antes-do-cronos`.
+- Passar no teste não garante todos os jogos. Se aparecer artefato, aumente. "Voltar à tensão padrão" traz a tabela do governador.
 
 **Proteções:**
 
 - Subir a frequência pede confirmação em 20 segundos; sem resposta, volta sozinha.
 - Se a GPU chegar a 90 graus, volta ao perfil padrão.
 - Se o PC desligar de repente com mais de 2000 MHz, esse clock não é aplicado na próxima vez até você pedir.
-- Limites fixos: 2230 MHz, 1085 mV e 85 graus.
+- Limites fixos: 2230 MHz, 1125 mV e 85 graus. Acima de 1085 mV a tela avisa: o chip se desgasta mais depressa.
 
-Overclock e undervolt podem travar o PC e causar perda do que não foi salvo. As proteções reduzem o risco,
+Overclock e mudanças de tensão podem travar o PC e causar perda do que não foi salvo. As proteções reduzem o risco,
 mas não o eliminam. As memórias não são alteradas.
 
 **Clock da GPU errado (2 MHz, 5600 MHz):** com os 8 núcleos ligados, a tabela de medidas da placa muda de lugar e
@@ -241,6 +255,11 @@ Configurações > Jogos e downloads > Durante o jogo.
 
 Configurações > Sistema > Wine/Proton: os instalados (seus, da Steam e do sistema) e as fontes do ProtonPlus, com todas as versões.
 
+- **Padrão:** a versão usada pelos jogos em Automático. Você pode escolher outra, e a padrão não pode ser removida.
+- **Remover:** vale para as suas e as da Steam. Se a Steam estiver aberta, a confirmação é nela. A do sistema fica.
+- **EasyAntiCheat:** usa o componente da Valve ("Proton EasyAntiCheat Runtime"). Se a Steam já o instalou, é o dela; senão, o launcher o
+  baixa do catálogo do Lutris, como o Heroic faz, quando acha um jogo que precisa. Só funciona nos jogos em que o estúdio liberou o
+  Linux, e a tela mostra quais, pela lista do AreWeAntiCheatYet. O launcher não altera o jogo nem o anti-cheat.
 - Cada pacote vem do endereço de quem o publica. A soma é conferida quando existe; sem ela, a tela avisa antes.
 - Ficam em `compatibilitytools.d`, na pasta da Steam: valem no launcher e na Steam (que precisa ser reiniciada para vê-los).
 - O download continua de onde parou, e pausa durante um jogo. Sem conta, o GitHub aceita 60 consultas por hora; a lista fica guardada por uma hora.
@@ -533,6 +552,8 @@ Testes: `cmake -S . -B build -DTESTES=ON && cmake --build build --parallel "$(np
 - `src/volta.cpp`: desfaz nos jogos o que as versões até a 0.11 mudaram (V-Sync e configurações recomendadas)
 - `src/ampliador.cpp`: FSR 4.1 pelo OptiScaler
 - `src/consumo.cpp`: quem usa o processador
+- `dados/gpu/tensao.py` e `src/overclock.cpp`: tensão da GPU e o teste dela
+- `src/anticheat.cpp`: EasyAntiCheat pelo Proton
 - `dados/cu/cu.py`, `src/unidades.cpp` e `src/cargagpu.cpp`: CUs da GPU e o teste delas
 - `dados/servico/ajudante.py`, `dados/servico/instalar.sh` e `src/ajudante.cpp`: serviço que aplica os ajustes. `testes/servico.py` o testa
   com um PC de mentira (precisa de administrador, mas não muda o sistema)

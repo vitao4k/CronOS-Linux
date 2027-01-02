@@ -17,7 +17,66 @@
 #include <drm/amdgpu_drm.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <thread>
 #include <unistd.h>
+
+// Quanto a GPU trabalhou no último segundo. O gpu_busy_percent e o governador olham só um pedaço dele: se cai entre dois
+// quadros, aparece 0%; em cima de um, 100%. Aqui a placa é consultada 200 vezes por segundo, o segundo inteiro: o registro
+// GRBM_STATUS diz se ela está ocupada naquele instante. É o mesmo que o governador lê, e não precisa de administrador.
+class Hardware::Amostra {
+public:
+    explicit Amostra(const QString &clock) : m_clock(QFile::encodeName(clock)), m_linha([this] { rodar(); }) {}
+    ~Amostra() { m_parar = true; m_linha.join(); }
+    // Desde a última vez que alguém perguntou. Negativo = não deu para medir.
+    int uso() { const quint64 x = m_conta.exchange(0); const quint32 n = quint32(x), sim = quint32(x >> 32); return n < 20 ? -1 : int((quint64(sim) * 200 + n) / (2 * n)); }
+    int mhz() { const quint64 x = m_mhz.exchange(0); return quint32(x) ? int((x >> 32) / quint32(x)) : -1; }
+private:
+    static int abrir()
+    {
+        for (const QString &n : QDir("/dev/dri").entryList({"renderD*"}, QDir::System)) {
+            const int fd = ::open(QFile::encodeName("/dev/dri/" + n).constData(), O_RDWR | O_CLOEXEC);
+            quint32 v;
+            if (fd >= 0 && ocupada(fd, v)) return fd;
+            if (fd >= 0) ::close(fd);
+        }
+        return -1;
+    }
+    static bool ocupada(int fd, quint32 &v)
+    {
+        drm_amdgpu_info p{};
+        p.return_pointer = quint64(reinterpret_cast<quintptr>(&v));
+        p.return_size = sizeof v;
+        p.query = AMDGPU_INFO_READ_MMR_REG;
+        p.read_mmr_reg.dword_offset = 0x2004;            // mmGRBM_STATUS
+        p.read_mmr_reg.count = 1;
+        p.read_mmr_reg.instance = 0xffffffff;
+        return ::ioctl(fd, DRM_IOCTL_AMDGPU_INFO, &p) == 0;
+    }
+    void rodar()
+    {
+        const int fd = abrir();
+        for (int n = 0; !m_parar; ++n) {
+            if (quint32 v; fd >= 0 && ocupada(fd, v)) m_conta += (quint64(v >> 31) << 32) | 1;
+            // Abre de novo a cada vez: o governador põe o arquivo corrigido por cima do original quando liga.
+            if (const int f = n % 40 ? -1 : ::open(m_clock.constData(), O_RDONLY | O_CLOEXEC); f >= 0) {
+                char t[24] = {};
+                if (::read(f, t, sizeof t - 1) > 0) if (const qlonglong hz = std::strtoll(t, nullptr, 10) / 1000000; hz >= 100 && hz <= 2450) m_mhz += (quint64(hz) << 32) | 1;
+                ::close(f);
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(5000));
+        }
+        if (fd >= 0) ::close(fd);
+    }
+    QByteArray m_clock;
+    std::atomic_bool m_parar = false;
+    std::atomic<quint64> m_conta = 0, m_mhz = 0;         // soma nos 32 bits de cima, quantidade nos de baixo
+    std::thread m_linha;                                  // por último: começa com o resto já pronto
+};
+
+Hardware::~Hardware() = default;
 
 Hardware::Hardware(const QString &raiz, QObject *pai) : QObject(pai), m_raiz(raiz)
 {
@@ -86,8 +145,13 @@ void Hardware::ligarRelogio()
 {
     const bool quer = m_observando || m_noJogo;
     if (quer == m_relogio.isActive()) return;
-    if (quer) { m_cpuTotal = 0; m_logicos.clear(); medir(); m_relogio.start(); }
-    else m_relogio.stop();
+    if (quer) {
+        m_cpuTotal = 0;
+        m_logicos.clear();
+        medir();
+        m_relogio.start();
+        if (m_bc250 && m_raiz.isEmpty()) m_amostra = std::make_unique<Amostra>(m_gpuHw + "/freq1_input");
+    } else { m_relogio.stop(); m_amostra.reset(); }
 }
 
 int Hardware::temperaturaGpu() const
@@ -114,10 +178,13 @@ void Hardware::medirGpu(QVariantMap &l)
     const bool corrigido = montagens.contains("patched_freq_metrics"), deslocada = sclk > 2450;
     if (f >= 100 && f <= 2450 && (corrigido || !deslocada)) l["gpuMhz"] = qRound(f);
     else l["clockErrado"] = true;
+    // A média do último segundo: o governador muda a frequência várias vezes nesse tempo.
+    if (const int media = m_amostra ? m_amostra->mhz() : -1; media > 0 && l.contains("gpuMhz")) l["gpuMhz"] = media;
     l["clockCorrigido"] = corrigido;
     if (w >= 3e6 && w <= 400e6 && !deslocada) l["gpuW"] = qRound(w / 1e6);
     // O mesmo com o uso: o governador escreve o valor certo no gpu_metrics, em centésimos de %.
-    if (montagens.contains("patched_gpu_metrics"))
+    if (const int uso = m_amostra ? m_amostra->uso() : -1; uso >= 0) l["gpuUso"] = uso;
+    else if (montagens.contains("patched_gpu_metrics"))
         if (const QByteArray g = lerCru(m_gpuPasta + "/gpu_metrics"); g.size() > 29) {
             const int uso = quint8(g[28]) | quint8(g[29]) << 8;
             if (uso <= 10000) l["gpuUso"] = qRound(uso / 100.0);
@@ -135,7 +202,7 @@ void Hardware::medirNucleos(QVariantMap &l)
     }
     struct Nucleo { double mhz = 0, uso = 0; int quantos = 0; };
     QMap<int, Nucleo> n;
-    double maior = 0;
+    double soma = 0, pesos = 0, media = 0, ocupado = -1;
     int threads = 0;
     for (const QByteArray &x : ler("/proc/stat").split('\n')) {
         if (!x.startsWith("cpu") || x.size() < 4 || x[3] < '0' || x[3] > '9') continue;
@@ -151,17 +218,25 @@ void Hardware::medirNucleos(QVariantMap &l)
         Nucleo &q = n[pacote * 1000 + nucleo];
         q.mhz = std::max(q.mhz, mhz[i]);
         const auto antes = m_logicos.value(i);
-        if (antes.first && total > antes.first) q.uso += 100.0 * (1 - double(parado - antes.second) / double(total - antes.first));
+        if (antes.first && total > antes.first) {
+            const double uso = std::clamp(100.0 * (1 - double(parado - antes.second) / double(total - antes.first)), 0.0, 100.0);
+            q.uso += uso;
+            ocupado = std::max(ocupado, uso);
+            // Quem está trabalhando pesa mais: um núcleo parado, em clock baixo, não puxa a média para baixo.
+            soma += mhz[i] * uso;
+            pesos += uso;
+        }
+        media += mhz[i];
         ++q.quantos;
         ++threads;
         m_logicos[i] = {total, parado};
-        maior = std::max(maior, q.mhz);
     }
     QVariantList v;
     for (const Nucleo &q : std::as_const(n)) v << QVariantMap{{"mhz", qRound(q.mhz)}, {"uso", std::clamp(qRound(q.uso / q.quantos), 0, 100)}};
     l["nucleos"] = v;
     l["threads"] = threads;
-    if (maior > 0) l["cpuMhz"] = qRound(maior);
+    if (const double m = pesos > 1 ? soma / pesos : threads ? media / threads : 0; m > 0) l["cpuMhz"] = qRound(m);
+    if (ocupado >= 0) l["cpuPico"] = qRound(ocupado);     // a thread mais ocupada: perto de 100, é ela que segura o jogo
 }
 
 void Hardware::medir()

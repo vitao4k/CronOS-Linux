@@ -27,6 +27,9 @@ static bool maisNova(const QString &a, const QString &b)
     return ia.hasNext() != ib.hasNext() ? ia.hasNext() : a > b;
 }
 
+static QString &padrao() { static QString p; return p; }
+void Proton::definirPadrao(const QString &id) { padrao() = id; }
+
 QList<Proton::Versao> Proton::versoes(const QStringList &raizes, const QStringList &bibliotecas, const QStringList &sistema)
 {
     QStringList pastas = sistema;
@@ -55,6 +58,7 @@ QList<Proton::Versao> Proton::versoes(const QStringList &raizes, const QStringLi
         const int pa = prioridade(a.id), pb = prioridade(b.id);
         return pa != pb ? pa < pb : maisNova(a.id, b.id);
     });
+    if (!padrao().isEmpty()) std::stable_partition(l.begin(), l.end(), [](const Versao &v) { return v.id == padrao(); });
     return l;
 }
 

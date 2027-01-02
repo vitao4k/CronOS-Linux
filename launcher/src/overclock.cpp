@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMap>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -191,11 +192,11 @@ void Overclock::confirmar()
 }
 
 // O perfil que o serviço guardou, e se ele está à espera por causa de um desligamento repentino.
-void Overclock::definirSalvo(bool servico, const QVariantMap &gpu, const QVariantMap &tabela)
+void Overclock::definirSalvo(bool servico, const QVariantMap &gpu, const QVariantMap &tensao)
 {
     m_servico = servico;
     m_salvo = gpu;
-    m_tabela = tabela;
+    m_tensao = tensao;
     if (servico) m_religar = false;
     comparar();
     emit mudou();
@@ -215,9 +216,11 @@ void Overclock::comparar()
                                                                                           : tr("Outro programa mudou o clock, ou o governador ainda não aceitou."));
         } else if (m_perfil != "padrao" && m_max == m_iMax) m_perfil = "padrao";
     }
-    if (const int teto = m_tabela.value("teto").toInt()) {
-        const QVariantMap t = avancadoSalvo();
-        if (!t.isEmpty() && (t["teto"].toInt() != teto || t["ajuste"].toInt() != m_tabela.value("ajuste").toInt())) por("tabela", teto, t["teto"].toInt(), tr("Outro programa, como o Control Center, trocou a tabela de tensão."));
+    if (const QVariantList salvos = m_tensao.value("pontos").toList(); !salvos.isEmpty() && QFile::exists(m_raiz + CONFIG)) {
+        const QVariantList reais = pontosSalvos();
+        bool igual = salvos.size() == reais.size();
+        for (qsizetype i = 0; igual && i < salvos.size(); ++i) { const QVariantList p = salvos[i].toList(); const QVariantMap r = reais[i].toMap(); igual = p.value(0).toInt() == r["mhz"].toInt() && p.value(1).toInt() == r["mv"].toInt(); }
+        if (!igual) por("tensao", salvos.last().toList().value(1).toInt(), reais.last().toMap()["mv"].toInt(), tr("Outro programa, como o Control Center, trocou a tabela de tensão."));
     }
 }
 
@@ -278,56 +281,101 @@ void Overclock::encerrarLimpo()
     gravar(0);
 }
 
-// ---- Ajuste avançado ----
-QList<Overclock::Ponto> Overclock::tabela(int teto, int ajusteMv)
+// ---- Tensão ----
+QList<Overclock::Ponto> Overclock::fabrica()
 {
-    // Tabela de fábrica do governador, incluindo os pontos extras que ele traz desligados.
-    static const QList<Ponto> fabrica{{500, 700}, {1000, 800}, {1175, 850}, {1500, 900}, {1600, 910}, {1700, 920}, {1850, 930}, {2000, 960},
-                                      {2050, 980}, {2100, 1000}, {2125, 1020}, {2150, 1035}, {2200, 1050}, {2230, 1085}};
-    const int ajuste = std::clamp(ajusteMv, -50, 0);
-    QList<Ponto> l;
+    // Inclui os pontos extras que o governador traz desligados.
+    return {{500, 700}, {1000, 800}, {1175, 850}, {1500, 900}, {1600, 910}, {1700, 920}, {1850, 930}, {2000, 960},
+            {2050, 980}, {2100, 1000}, {2125, 1020}, {2150, 1035}, {2200, 1050}, {2230, 1085}};
+}
+
+// A mesma conta que o governador faz entre dois pontos.
+static int entre(const QList<Overclock::Ponto> &l, int mhz)
+{
+    if (l.isEmpty()) return 700;
+    if (mhz <= l.first().mhz) return l.first().mv;
+    for (qsizetype i = 1; i < l.size(); ++i)
+        if (mhz <= l[i].mhz) return l[i - 1].mv + (l[i].mv - l[i - 1].mv) * (mhz - l[i - 1].mhz) / (l[i].mhz - l[i - 1].mhz);
+    return l.last().mv;
+}
+
+int Overclock::padrao(int mhz) { return entre(fabrica(), mhz); }
+
+static QList<Overclock::Ponto> daTela(const QVariantList &v)
+{
+    QList<Overclock::Ponto> l;
+    for (const QVariant &x : v) { const QVariantMap m = x.toMap(); l << Overclock::Ponto{m["mhz"].toInt(), m["mv"].toInt()}; }
+    return l;
+}
+
+// Dentro dos limites, e sem a tensão cair quando a frequência sobe: o governador recusa a tabela inteira se isso acontecer.
+static QVariantList paraTela(const QList<Overclock::Ponto> &l)
+{
+    QVariantList v;
     int piso = 700;
-    for (Ponto p : fabrica) {
-        if (p.mhz > std::clamp(teto, 2000, TETO_MHZ)) break;
-        if (p.mhz >= 1000) p.mv += ajuste;
-        p.mv = std::clamp(p.mv, piso, TETO_MV);   // a tensão nunca pode cair quando a frequência sobe
-        piso = p.mv;
-        l << p;
+    for (const Overclock::Ponto &p : l) {
+        piso = std::max(piso, std::min(p.mv, Overclock::TETO_MV));
+        v << QVariantMap{{"mhz", p.mhz}, {"mv", piso}};
     }
-    return l;
+    return v;
 }
 
-QVariantList Overclock::pontos(int teto, int ajusteMv) const
-{
-    QVariantList l;
-    for (const Ponto &p : tabela(teto, ajusteMv)) l << QVariantMap{{"mhz", p.mhz}, {"mv", p.mv}};
-    return l;
-}
-
-QVariantMap Overclock::lerTabela(const QString &config)
+QList<Overclock::Ponto> Overclock::lerPontos(const QString &config)
 {
     static const QRegularExpression ponto("^\\s*\\[\\[safe-points\\]\\]([^\\[]*)", QRegularExpression::MultilineOption),
         mhz("^\\s*frequency\\s*=\\s*(\\d+)", QRegularExpression::MultilineOption), mv("^\\s*voltage\\s*=\\s*(\\d+)", QRegularExpression::MultilineOption);
-    QHash<int, int> pontos;
-    int teto = 0;
+    QMap<int, int> m;
     for (auto it = ponto.globalMatch(config); it.hasNext();) {
         const QString t = it.next().captured(1);
         const int f = mhz.match(t).captured(1).toInt(), v = mv.match(t).captured(1).toInt();
-        if (!f || !v) continue;
-        pontos[f] = v;
-        teto = std::max(teto, f);
+        if (f >= 350 && f <= TETO_MHZ && v) m[f] = v;
     }
-    if (!teto) return {};
-    // A diferença para a tabela de fábrica, no ponto de 2000 MHz ou no maior que as duas têm.
-    int ajuste = 0;
-    for (const Ponto &p : tabela(TETO_MHZ, 0)) if (p.mhz >= 1500 && p.mhz <= 2000 && pontos.contains(p.mhz)) ajuste = pontos[p.mhz] - p.mv;
-    return {{"teto", teto}, {"ajuste", ajuste}};
+    QList<Ponto> l;
+    for (auto it = m.cbegin(); it != m.cend(); ++it) l << Ponto{it.key(), it.value()};
+    return l;
 }
 
-QVariantMap Overclock::avancadoSalvo() const
+QVariantList Overclock::pontosSalvos() const
 {
     QFile a(m_raiz + CONFIG);
-    return a.open(QIODevice::ReadOnly) ? lerTabela(QString::fromUtf8(a.readAll())) : QVariantMap();
+    QList<Ponto> l = a.open(QIODevice::ReadOnly) ? lerPontos(QString::fromUtf8(a.readAll())) : QList<Ponto>();
+    // Sem pontos no arquivo, o governador usa os dele.
+    if (l.size() < 2) { l.clear(); for (const Ponto &p : fabrica()) if (p.mhz <= 2000) l << p; }
+    return paraTela(l);
+}
+
+QVariantList Overclock::comTopo(const QVariantList &pontos, int topo)
+{
+    const QList<Ponto> antes = daTela(pontos);
+    if (antes.isEmpty()) return {};
+    QList<Ponto> l;
+    for (const Ponto &p : antes) if (p.mhz < topo) l << p;
+    const int fim = antes.last().mhz;
+    // Acima do que havia, entram os pontos padrão, e nunca com menos do que eles pedem.
+    for (const Ponto &p : fabrica()) if (p.mhz > fim && p.mhz < topo) l << Ponto{p.mhz, std::max(p.mv, antes.last().mv)};
+    l << Ponto{topo, topo <= fim ? entre(antes, topo) : std::max(padrao(topo), antes.last().mv)};
+    return paraTela(l);
+}
+
+QVariantList Overclock::soMaximo(const QVariantList &pontos, int mv)
+{
+    QList<Ponto> l = daTela(pontos);
+    if (l.isEmpty()) return {};
+    const int base = padrao(l.last().mhz);
+    for (Ponto &p : l) p.mv = base > 700 ? 700 + qRound((padrao(p.mhz) - 700) * double(mv - 700) / (base - 700)) : mv;
+    l.last().mv = mv;
+    return paraTela(l);
+}
+
+QVariantList Overclock::trocar(const QVariantList &pontos, int qual, int mv)
+{
+    QList<Ponto> l = daTela(pontos);
+    if (qual < 0 || qual >= l.size()) return pontos;
+    mv = std::clamp(mv, 700, TETO_MV);
+    l[qual].mv = mv;
+    for (int i = 0; i < qual; ++i) l[i].mv = std::min(l[i].mv, mv);
+    for (qsizetype i = qual + 1; i < l.size(); ++i) l[i].mv = std::max(l[i].mv, mv);
+    return paraTela(l);
 }
 
 QString Overclock::comandoInstalar() const

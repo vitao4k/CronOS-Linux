@@ -1,3 +1,11 @@
+## 1.6.0
+
+- Tensão da GPU por safe point, lida do config.toml: só a máxima, com as outras automáticas, ou ponto a ponto. O undervolt saiu.
+- O teste de tensão procura artefatos em cada frequência, sobe a tensão se precisar, mostra a lida e recomenda a melhor.
+- Medidor: o uso da GPU não pula mais entre 0 e 100%, e a frequência da CPU é a dos núcleos em uso. Novo dado: a thread mais ocupada.
+- Suporte ao EasyAntiCheat do Proton, com a lista de quais jogos aceitam Linux.
+- Dá para escolher o Proton padrão e remover os outros, também os da Steam.
+
 ## 1.5.1
 
 - X para fechar programas no modo jogo: aparece ao mexer o mouse. Alt+F4 também fecha.
