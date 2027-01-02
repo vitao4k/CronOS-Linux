@@ -1,6 +1,6 @@
 # O launcher do CronOS, compilado do código que vem junto (codigo.tar.gz).
 pkgname=cronos-launcher
-pkgver=1.5.0
+pkgver=1.5.1
 pkgrel=1
 pkgdesc="Interface principal do CronOS"
 arch=(x86_64)

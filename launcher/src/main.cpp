@@ -378,7 +378,9 @@ int main(int argc, char **argv)
     auto repassar = [&] {
         const QVariantMap s = ajudante.salvos();
         processador.definirSalvo(s["cpu"].toMap());
-        unidades.definirSalvas(s["cus"].toInt());
+        int doKernel = 0;
+        for (const QVariant &x : s["cusKernel"].toList()) doKernel += 2 * int(qPopulationCount(quint32(x.toInt())));
+        unidades.definirSalvas(s["cus"].toInt(), doKernel);
         overclock.definirSalvo(ajudante.pronto(), s["gpu"].toMap(), s["tabela"].toMap());
     };
     repassar();

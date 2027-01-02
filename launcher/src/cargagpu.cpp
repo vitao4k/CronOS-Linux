@@ -5,6 +5,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl31.h>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -137,7 +138,8 @@ int main(int argc, char **argv)
     // Cada pedido dura perto de um décimo de segundo: bem abaixo do limite em que o driver acha que a placa travou.
     unsigned voltas = 200, rodada = 0;
     std::vector<unsigned> pixels(size_t(lado) * lado * 4);
-    unsigned long long erradas = 0, contas = 0;
+    unsigned long long erradas = 0;
+    double calculado = 0, calculando = 0;      // só o tempo da placa no cálculo: é o que mede a velocidade dela
     const double inicio = agora();
     double ultimo = inicio;
     const char *defeito = pequeno ? std::getenv("CRONOS_GPU_ERRO") : nullptr;      // só para testar o próprio teste
@@ -154,7 +156,6 @@ int main(int argc, char **argv)
             for (const auto &[v, q] : votos) if (q > mais) { mais = q; real = v; }
             for (size_t b = 0; b < blocos; ++b) if (valor(b, p)[0] != certo || valor(b, p)[1] != real) ++erradas;
         }
-        contas += blocos * 64ull * voltas;
     };
     while (agora() - inicio < segundos) {
         ++rodada;
@@ -173,6 +174,8 @@ int main(int argc, char **argv)
             glFinish_();
         }
         const double levou = agora() - t0;
+        // No começo, o clock ainda está subindo e os pedidos são pequenos.
+        if (!figura && (levou > 0.04 || pequeno) && agora() - inicio > std::min(3.0, segundos / 3)) { calculado += double(grupos) * 64 * voltas; calculando += levou; }
         if ((estadoReinicio && estadoReinicio() != GL_NO_ERROR) || levou > 8) { std::printf("TRAVOU %u\n", rodada); return 3; }
         if (figura) {
             const size_t blocos = lado / 8;
@@ -189,6 +192,6 @@ int main(int argc, char **argv)
         else if (levou > 0.16 && voltas > 60) voltas -= voltas / 5;
         if (agora() - ultimo > 1) { ultimo = agora(); std::printf("OK %d\n", int(ultimo - inicio)); std::fflush(stdout); }
     }
-    std::printf("VAZAO %.0f\n", double(contas) / (agora() - inicio) / 1e6);
+    std::printf("VAZAO %.0f\n", calculando > 0 ? calculado / calculando / 1e6 : 0);
     return 0;
 }

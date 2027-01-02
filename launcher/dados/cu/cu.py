@@ -11,7 +11,8 @@ de 5 bits: 0x07 = os três primeiros pares, 0x1f = os cinco.
   cu.py testar ESTADO SEGUNDOS M0 M1 M2 M3     liga e testa; se falhar, procura quais pares são os ruins
   cu.py desbloquear ESTADO SEGUNDOS N [tudo]   o mesmo, escolhendo sozinho os pares para chegar a N unidades
   cu.py continuar ESTADO SEGUNDOS              retoma a procura depois de um travamento
-  cu.py salvar ESTADO                          passa a ligar com o PC o que foi aprovado
+  cu.py salvar ESTADO [servico]                passa a ligar com o PC o que foi aprovado
+  cu.py aplicar ESTADO M0 M1 M2 M3             liga agora estas, que já foram aprovadas
   cu.py reaplicar ESTADO                       liga agora o que já está salvo para ligar com o PC
   cu.py ler ESTADO                             só lê o que está ligado agora
   cu.py fabrica ESTADO                         volta às unidades de fábrica, agora e ao ligar o PC
@@ -54,6 +55,11 @@ FILEIRAS = ("SE0.SH0", "SE0.SH1", "SE1.SH0", "SE1.SH1")
 FABRICA = (0x07, 0x07, 0x07, 0x07)
 LIMITE_CALOR = 95
 CURTO = int(os.environ.get("CRONOS_CU_CURTO", "40"))              # segundos por par, na procura
+MEDIR = 1 if TESTE else 12                                        # segundos só com as de fábrica, para comparar a velocidade
+# O kernel do CronOS sabe ligar as unidades enquanto o driver abre. Aí o driver já conta todas, e quem pergunta a ele (LACT, Vulkan)
+# vê o número certo. Ligadas depois, elas trabalham, mas a conta do driver, feita uma vez só, continua em 24.
+MASCARA_NO_KERNEL = RAIZ / "sys/module/amdgpu/parameters/bc250_cc_wgp_mask"
+INSTALADO = RAIZ / "etc/cronos/instalado"
 
 
 class Parar(Exception):
@@ -223,7 +229,8 @@ class Placa:
                 r = subprocess.run([str(REGISTROS), "conferir"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
                 if r.returncode:
                     raise Parar("Não dá para mudar as unidades: " + (r.stdout.strip() or "sem explicação").replace("[ERROR] ", ""))
-        self.mascaras = self.driver = None
+        self.mascaras = self.driver = self.guardada = None
+        self.vazao = self.base = 0            # velocidade medida no último teste, e só com as de fábrica
         self.quedas = quedas()
 
     @staticmethod
@@ -266,8 +273,10 @@ class Placa:
         return self.mascaras
 
     def fabrica(self):
-        """As que o driver encontrou ao ligar, se forem as 24 de sempre."""
-        return self.driver if self.driver and contar(self.driver) == 24 else FABRICA
+        """As 24 que a placa traz. O driver as encontra ao ligar, a não ser que o kernel já tenha ligado as outras."""
+        if self.driver and contar(self.driver) == 24:
+            return self.driver
+        return self.guardada or FABRICA
 
     def aplicar(self, novas):
         antes = self.ler()
@@ -318,7 +327,7 @@ def sensor():
 
 
 def carga(segundos, termometro, parte=(0, 1), texto=""):
-    """Ocupa a placa com contas de resultado conhecido. Devolve (motivo, graus); motivo vazio = passou."""
+    """Ocupa a placa com contas de resultado conhecido. Devolve (motivo, graus, velocidade); motivo vazio = passou."""
     antes, quente, inicio = quedas(), 0, time.monotonic()
     # A conta roda com o seu usuário, e não como administrador.
     quem = {}
@@ -337,15 +346,15 @@ def carga(segundos, termometro, parte=(0, 1), texto=""):
                 with contextlib.suppress(OSError, ValueError):
                     quente = max(quente, round(int(termometro.read_text()) / 1000))
             if quente >= LIMITE_CALOR:
-                return "calor", quente
+                return "calor", quente, 0
             feito, total = parte
             sinal(pct=min(99, round(100 * (feito + min(1.0, (time.monotonic() - inicio) / max(1, segundos))) / total)), texto=texto + (f"  •  {quente} graus" if quente else ""))
             if time.monotonic() - ultimo > 3:
                 ultimo = time.monotonic()
                 if quedas() > antes:
-                    return "travou", quente
+                    return "travou", quente, 0
             if time.monotonic() > fim:
-                return "travou", quente
+                return "travou", quente, 0
         saida = p.stdout.read().strip()
     finally:
         if p.poll() is None:
@@ -354,10 +363,11 @@ def carga(segundos, termometro, parte=(0, 1), texto=""):
             with contextlib.suppress(subprocess.TimeoutExpired):
                 p.wait(timeout=5)
     if quedas() > antes:
-        return "travou", quente
+        return "travou", quente, 0
     if p.returncode == 4:
         raise Parar("O teste da placa de vídeo não abriu: " + (saida.splitlines() or ["?"])[-1])
-    return {0: "", 2: "conta", 3: "travou"}.get(p.returncode, "travou"), quente
+    v = re.search(r"^VAZAO (\d+)$", saida, re.M)
+    return {0: "", 2: "conta", 3: "travou"}.get(p.returncode, "travou"), quente, int(v[1]) if v else 0
 
 
 MOTIVOS = {"conta": "ERROU contas", "travou": "TRAVOU a placa"}
@@ -368,7 +378,7 @@ def experimentar(placa, estado, mascaras, segundos, termometro, texto, fase, par
     estado.por(fase=fase, testando=codigo(par) if par else "", mascaras=list(mascaras), boot=boot())
     placa.quedas = quedas()
     placa.aplicar(mascaras)
-    motivo, graus = carga(segundos, termometro, parte, texto[:1].upper() + texto[1:])
+    motivo, graus, placa.vazao = carga(segundos, termometro, parte, texto[:1].upper() + texto[1:])
     if motivo == "calor":
         dizer(f"parei: {graus} graus.")
         raise Parar(f"A placa chegou a {graus} graus. Melhore a refrigeração ou use um perfil mais fraco da GPU antes de testar mais unidades. Isso não quer dizer que elas têm defeito.")
@@ -376,19 +386,34 @@ def experimentar(placa, estado, mascaras, segundos, termometro, texto, fase, par
     return motivo
 
 
-def aprovar(estado, mascaras):
-    estado.por(fase="aprovado", testando="", aprovadas=list(mascaras), boot=boot())
+def numero(x):
+    return f"{x:.2f}".replace(".", ",")
+
+
+def rendeu(ganho, n):
+    """Em cálculo puro, a velocidade acompanha a quantidade de unidades. Bem menos que isso quer dizer que elas não estão trabalhando."""
+    return not ganho or ganho >= 1 + 0.35 * (n / 24 - 1)
+
+
+def aprovar(placa, estado, mascaras):
+    n = contar(mascaras)
+    ganho = round(placa.vazao / placa.base, 2) if placa.base and placa.vazao and n > 24 else 0
+    estado.por(fase="aprovado", testando="", aprovadas=list(mascaras), boot=boot(), ganho=ganho)
     dizer()
-    dizer(f"Aprovado: {contar(mascaras)} CUs ligadas, até você reiniciar.")
+    dizer(f"Aprovado: {n} CUs ligadas, até você reiniciar.")
+    if ganho:
+        dizer(f"Velocidade medida: {numero(ganho)} vez a das 24 de fábrica. O máximo possível com {n} é {numero(n / 24)}.")
+        if not rendeu(ganho, n):
+            dizer("As unidades aceitaram ligar, mas a placa não ficou mais rápida como deveria.")
     sinal(fim=f"{contar(mascaras)} CUs ligadas até você reiniciar.")
     if not PELO_SERVICO:
         dizer("Jogue algo pesado por alguns minutos. Se ficar bom, ligue \"Usar sempre que o PC ligar\" em Configurações > Desempenho.")
     return 0
 
 
-def perguntar(mascaras):
+def perguntar(mascaras, ganho=0):
     """Só pelo serviço: usar sempre, ou só até reiniciar?"""
-    sinal(pergunta={"tipo": "cu", "cus": contar(mascaras), "minutos": 60})
+    sinal(pergunta={"tipo": "cu", "cus": contar(mascaras), "ganho": ganho, "maximo": round(contar(mascaras) / 24, 2), "rendeu": rendeu(ganho, contar(mascaras)), "minutos": 60})
     pronto, _, _ = select.select([sys.stdin], [], [], 3600)
     return bool(pronto) and sys.stdin.readline().strip().upper() == "SIM"
 
@@ -400,6 +425,7 @@ def procurar(placa, estado, segundos, termometro, candidatos):
     dizer("Se o PC travar, desligue e ligue. O launcher marca o par que estava em teste e continua dali.")
     if experimentar(placa, estado, base, max(CURTO // 2, 1), termometro, "só as 24 de fábrica", "base"):
         raise Parar("Até as unidades de fábrica falharam: o problema não são as extras. Confira a tensão e a frequência da GPU, a temperatura e a fonte.")
+    placa.base = placa.base or placa.vazao
     for n, p in enumerate(candidatos):
         ruim = experimentar(placa, estado, juntar(base, [p]), CURTO, termometro, nome(p), "par", p, (n, len(candidatos) + 1))
         estado.par(p, "ruim" if ruim else "bom")
@@ -425,7 +451,7 @@ def concluir(placa, estado, segundos, termometro, base):
         placa.aplicar(base)
         estado.por(fase="nada", testando="")
         raise Parar("Cada par passa sozinho, mas juntos falham. Costuma ser falta de energia ou tensão baixa: use um perfil mais fraco da GPU, ou escolha menos unidades.")
-    return aprovar(estado, m)
+    return aprovar(placa, estado, m)
 
 
 def testar(placa, estado, segundos, alvo):
@@ -436,11 +462,17 @@ def testar(placa, estado, segundos, alvo):
     dizer(f"Ligadas agora: {contar(antes)} CUs. Teste com {contar(alvo)}, por {segundos} segundos, em carga máxima.")
     dizer("A tela pode piscar. Se o PC travar, desligue e ligue: nada fica salvo.")
     dizer()
-    if not experimentar(placa, estado, alvo, segundos, termometro, f"{contar(alvo)} CUs", "tudo"):
+    parte = (0, 1)
+    if contar(alvo) > contar(base):
+        if experimentar(placa, estado, base, MEDIR, termometro, "só as 24 de fábrica, para comparar a velocidade", "base", None, (0, (MEDIR + segundos) / MEDIR)):
+            raise Parar("Até as unidades de fábrica falharam: o problema não são as extras. Confira a tensão e a frequência da GPU, a temperatura e a fonte.")
+        placa.base = placa.vazao
+        parte = (MEDIR / segundos, (MEDIR + segundos) / segundos)
+    if not experimentar(placa, estado, alvo, segundos, termometro, f"{contar(alvo)} CUs", "tudo", None, parte):
         for p in pares(alvo):
             if p not in pares(base):
                 estado.d["pares"][codigo(p)] = "bom"
-        return aprovar(estado, alvo)
+        return aprovar(placa, estado, alvo)
     return procurar(placa, estado, segundos, termometro, [p for p in pares(alvo) if p not in pares(base)])
 
 
@@ -477,17 +509,25 @@ def salvas():
         return None
 
 
-def salvar(placa, estado):
+def salvar(placa, estado, servico=False):
     a = tuple(estado.d.get("aprovadas") or ())
     if len(a) != 4 or not 24 <= contar(a) <= 40:
         raise Parar("Faça o teste antes: só o que passou nele pode ligar com o PC.")
     placa.aplicar(a)
+    if not servico and INSTALADO.exists() and MASCARA_NO_KERNEL.exists():
+        if CONFIG.exists() or (RAIZ / "etc/systemd/system" / SERVICO).exists():
+            placa.chamar("--yes", "uninstall-service")
+            placa.ler()
+        # Quem escreve a opção de boot é o serviço de ajustes.
+        sinal(salvo={"cus": contar(a), "mascaras": list(a)})
+        encerrar(f"Pronto: {contar(a)} CUs, agora e sempre que o PC ligar. Depois de reiniciar, o driver conta todas, e programas como o LACT mostram {contar(a)}. Se um dia o PC não ligar direito, escolha o kernel reserva no menu de início: ele usa só as 24.")
+        return 0
     placa.chamar("--yes", "write-service-table")
     if salvas() != a:
         raise Parar("A ferramenta não gravou a tabela como o esperado. Nada vai mudar ao ligar o PC.")
     placa.chamar("--yes", "install-service")
     placa.ler()
-    sinal(salvo=contar(a))
+    sinal(salvo={"cus": contar(a)})
     encerrar(f"Pronto: {contar(a)} CUs, agora e sempre que o PC ligar.")
     return 0
 
@@ -499,7 +539,7 @@ def reaplicar(placa, estado):
     placa.aplicar(a)
     # O serviço que liga com o PC pode ter sumido em uma atualização do sistema.
     placa.chamar("--yes", "install-service")
-    sinal(salvo=contar(a))
+    sinal(salvo={"cus": contar(a)})
     encerrar(f"Pronto: {contar(a)} CUs ligadas, agora e sempre que o PC ligar.")
     return 0
 
@@ -509,7 +549,7 @@ def fabrica(placa, estado):
     if CONFIG.exists() or (RAIZ / "etc/systemd/system" / SERVICO).exists():
         placa.chamar("--yes", "uninstall-service")
     placa.aplicar(placa.fabrica())
-    estado.por(fase="fabrica", testando="", aprovadas=[])
+    estado.por(fase="fabrica", testando="", aprovadas=[], ganho=0)
     encerrar(f"Pronto: a GPU voltou às {contar(placa.mascaras)} CUs de fábrica, agora e ao ligar o PC.")
     return 0
 
@@ -537,7 +577,7 @@ def main(a):
         a = ["testar", a[1], a[2], *map(str, escolher(int(a[3]), {} if a[4:] == ["tudo"] else estado.d["pares"]))]
     r = executar(a, estado)
     # A pergunta espera sem segurar a placa: o Control Center e os jogos seguem livres.
-    if r == 0 and PELO_SERVICO and a[0] in ("testar", "continuar") and perguntar(estado.d["aprovadas"]):
+    if r == 0 and PELO_SERVICO and a[0] in ("testar", "continuar") and perguntar(estado.d["aprovadas"], estado.d.get("ganho", 0)):
         return executar(["salvar", a[1]], estado)
     return r
 
@@ -545,6 +585,8 @@ def main(a):
 def executar(a, estado):
     with exclusivo():
         placa = Placa(preparar=a[0] != "ler")
+        g = estado.d.get("fabrica")
+        placa.guardada = tuple(g) if isinstance(g, list) and len(g) == 4 and contar(g) == 24 else None
         if a[0] in ("testar", "continuar"):
             segundos = int(a[2])
             if not 1 <= segundos <= 3600:
@@ -553,6 +595,8 @@ def executar(a, estado):
             if alvo is not None and (len(alvo) != 4 or any(not 0 <= m <= 0x1F for m in alvo) or not 24 <= contar(alvo) <= 40):
                 raise Parar("Quantidade de unidades inválida.")
             antes = placa.ler()
+            if contar(placa.driver) == 24:
+                estado.d["fabrica"] = list(placa.driver)
             certo = False
             try:
                 r = testar(placa, estado, segundos, alvo) if alvo else continuar(placa, estado, segundos)
@@ -576,7 +620,14 @@ def executar(a, estado):
             encerrar(f"{contar(placa.ler())} CUs ligadas.")
             return 0
         if a[0] == "salvar":
-            return salvar(placa, estado)
+            return salvar(placa, estado, a[2:] == ["servico"])
+        if a[0] == "aplicar":
+            m = tuple(int(x, 0) for x in a[2:6])
+            if len(m) != 4 or any(not 0 <= x <= 0x1F for x in m) or not 24 <= contar(m) <= 40:
+                raise Parar("Quantidade de unidades inválida.")
+            placa.aplicar(m)
+            encerrar(f"Pronto: {contar(m)} CUs ligadas, agora e sempre que o PC ligar.")
+            return 0
         if a[0] == "reaplicar":
             return reaplicar(placa, estado)
         if a[0] == "fabrica":

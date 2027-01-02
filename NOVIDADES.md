@@ -1,3 +1,11 @@
+## 1.5.1
+
+- X para fechar programas no modo jogo: aparece ao mexer o mouse. Alt+F4 também fecha.
+- Corrigido: o teclado na tela errava maiúsculas e símbolos, como o @, em alguns programas.
+- Teste da CPU com carga de verdade, a mesma do BC-250 Control Center, e uma carga máxima opcional. Refaça o teste se o seu clock passou em uma versão anterior.
+- Unidades da GPU: o teste mede a velocidade com 24 e com as outras, e mostra o ganho.
+- No CronOS, as unidades passam a ligar pelo kernel. Depois de reiniciar, o LACT também mostra todas.
+
 ## 1.5.0
 
 - Medidor de desempenho próprio, nas cores do tema: FPS, uso e frequência de GPU e CPU, memória, swap e consumo. Você escolhe o que aparece e onde.

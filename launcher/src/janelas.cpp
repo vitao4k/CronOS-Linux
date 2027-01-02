@@ -1,6 +1,8 @@
 #include "janelas.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <algorithm>
+#include <cmath>
 #include <QSet>
 #include <QSocketNotifier>
 #include <algorithm>
@@ -41,6 +43,7 @@ Janelas::Janelas(QObject *pai) : QObject(pai)
     if (xcb_keycode_t *t = xcb_key_symbols_get_keycode(s, XK_Shift_L)) { m_shift = *t; free(t); }
     xcb_key_symbols_free(s);
     m_digita.setSingleShot(true);
+    connect(&m_vigia, &QTimer::timeout, this, &Janelas::olharMouse);
     connect(&m_digita, &QTimer::timeout, this, &Janelas::proximaTecla);
     m_aviso = new QSocketNotifier(xcb_get_file_descriptor(m_x), QSocketNotifier::Read, this);
     connect(m_aviso, &QSocketNotifier::activated, this, &Janelas::lerEventos);
@@ -49,6 +52,8 @@ Janelas::Janelas(QObject *pai) : QObject(pai)
 Janelas::~Janelas()
 {
     if (!m_x) return;
+    // Nenhuma tecla pode ficar apertada para trás.
+    for (const Passo &p : std::as_const(m_passos)) if (!p.aperta) mandar(p);
     // Devolve as teclas emprestadas.
     const xcb_keysym_t nada[2] = {XCB_NO_SYMBOL, XCB_NO_SYMBOL};
     for (const auto &[k, simbolo] : std::as_const(m_emprestadas)) { Q_UNUSED(simbolo) xcb_change_keyboard_mapping(m_x, 1, k, 2, nada); }
@@ -87,7 +92,8 @@ void Janelas::lerEventos()
 {
     while (xcb_generic_event_t *e = xcb_poll_for_event(m_x)) {
         if ((e->response_type & 0x7f) == XCB_KEY_PRESS) {
-            if (reinterpret_cast<xcb_key_press_event_t *>(e)->state & XCB_MOD_MASK_CONTROL) emit atalho(); else if (m_pegarEsc) emit escapou();
+            const uint16_t mod = reinterpret_cast<xcb_key_press_event_t *>(e)->state;
+            if (mod & XCB_MOD_MASK_CONTROL) emit atalho(); else if (mod & XCB_MOD_MASK_1) emit altF4(); else if (m_pegarEsc) emit escapou();
         }
         free(e);
     }
@@ -102,6 +108,76 @@ void Janelas::definirPrincipal(QQuickWindow *w)
     // Quando a janela some, a memória de vídeo dela é devolvida para o jogo.
     w->setPersistentSceneGraph(false);
     w->setPersistentGraphics(false);
+}
+
+QRectF Janelas::lugarDoX(const QSize &tela, const QRect &j, int t, QRectF *zona)
+{
+    if (tela.isEmpty() || j.isEmpty() || t <= 0) return {};
+    // Como o Gamescope põe a janela na tela: no meio, ampliada um número inteiro de vezes, ou reduzida se não couber.
+    double e = std::min(double(tela.width()) / j.width(), double(tela.height()) / j.height());
+    if (e >= 1) e = std::floor(e);
+    const double direita = (tela.width() + j.width() * e) / 2, topo = (tela.height() - j.height() * e) / 2, folga = t * 0.16;
+    const QRectF r(std::round(direita - t - folga), std::round(topo + folga), t, t);
+    if (zona) *zona = QRectF(j.x() + j.width() - (t + folga * 2) / e, j.y(), (t + folga * 2) / e, (t + folga * 2) / e);
+    return r;
+}
+
+void Janelas::definirVigiarMouse(bool sim)
+{
+    sim = sim && m_x && m_gamescope;
+    if (sim == m_vigia.isActive()) return;
+    xcb_key_symbols_t *s = xcb_key_symbols_alloc(m_x);
+    if (xcb_keycode_t *t = xcb_key_symbols_get_keycode(s, XK_F4)) {
+        for (uint16_t trava : {0, int(XCB_MOD_MASK_LOCK), int(XCB_MOD_MASK_2), int(XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2)}) {
+            if (sim) xcb_grab_key(m_x, 0, m_raiz, uint16_t(XCB_MOD_MASK_1 | trava), *t, XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC);
+            else xcb_ungrab_key(m_x, *t, m_raiz, uint16_t(XCB_MOD_MASK_1 | trava));
+        }
+        free(t);
+    }
+    xcb_key_symbols_free(s);
+    xcb_flush(m_x);
+    m_mouseEmUso = m_sobreX = m_apertado = m_comecouNoX = false;
+    m_ondeMouse = {-1, -1};
+    m_lugarX = {};
+    m_voltas = 0;
+    if (sim) m_vigia.start(100); else m_vigia.stop();
+    emit mouseMudou();
+}
+
+void Janelas::olharMouse()
+{
+    auto *p = xcb_query_pointer_reply(m_x, xcb_query_pointer(m_x, m_raiz), nullptr);
+    if (!p) return;
+    const QPoint onde(p->root_x, p->root_y);
+    const bool apertado = p->mask & XCB_BUTTON_MASK_1;
+    free(p);
+    bool mudou = false;
+    // O controle também move o ponteiro: isso não é um mouse.
+    if (m_ondeMouse.x() >= 0 && onde != m_ondeMouse && (!m_moveuControle.isValid() || m_moveuControle.elapsed() > 400)) m_moveuMouse.start();
+    m_ondeMouse = onde;
+    if (const bool uso = m_moveuMouse.isValid() && m_moveuMouse.elapsed() < 8000; uso != m_mouseEmUso) { m_mouseEmUso = uso; mudou = true; }
+    if (m_voltas++ % 8 == 0) {
+        QRectF zona, lugar;
+        if (const quint32 j = janelaNaFrente()) {
+            auto *g = xcb_get_geometry_reply(m_x, xcb_get_geometry(m_x, j), nullptr), *r = xcb_get_geometry_reply(m_x, xcb_get_geometry(m_x, m_raiz), nullptr);
+            if (g && r) lugar = lugarDoX({r->width, r->height}, {g->x, g->y, g->width, g->height}, m_tamanhoX, &zona);
+            free(g);
+            free(r);
+        }
+        m_zonaX = zona;
+        if (lugar != m_lugarX) { m_lugarX = lugar; mudou = true; }
+    }
+    const bool sobre = m_zonaX.contains(onde);
+    if (sobre != m_sobreX) { m_sobreX = sobre; mudou = true; }
+    if (apertado && !m_apertado) m_comecouNoX = sobre;
+    const bool clicou = !apertado && m_apertado && m_comecouNoX && sobre;
+    m_apertado = apertado;
+    // Em cima do X, olha mais depressa, para não perder um clique curto. Parado, quase não gasta.
+    m_vigia.setInterval(sobre ? 12 : m_mouseEmUso ? 40 : 150);
+    if (mudou) emit mouseMudou();
+    if (clicou) { m_comecouNoX = false; emit cliqueNoX(); }
+    // As perguntas acima também trazem as teclas que já tinham chegado, e o aviso de que há algo para ler não vem mais.
+    lerEventos();
 }
 
 void Janelas::conferirFoco()
@@ -557,7 +633,7 @@ void Janelas::soltar(const QVariantList &pids)
 void Janelas::tamanhoFixo(QQuickWindow *w, const QSizeF &t)
 {
     const QSize s = t.toSize();
-    if (!w || s.isEmpty()) return;
+    if (!w || s.isEmpty() || (w->size() == s && w->maximumSize() == s)) return;
     w->setMinimumSize({0, 0});
     w->setMaximumSize({16777215, 16777215});
     w->resize(s);
@@ -631,10 +707,17 @@ void Janelas::definirPegarEsc(bool sim)
 quint8 Janelas::codigoPara(quint32 simbolo, bool &shift, bool &novo)
 {
     shift = novo = false;
-    for (qsizetype i = 0; i < m_emprestadas.size(); ++i)
-        if (m_emprestadas[i].second == simbolo) { m_emprestadas.append(m_emprestadas.takeAt(i)); return m_emprestadas.last().first; }
     const xcb_setup_t *c = xcb_get_setup(m_x);
     xcb_key_symbols_t *s = xcb_key_symbols_alloc(m_x);
+    for (qsizetype i = 0; i < m_emprestadas.size(); ++i)
+        if (m_emprestadas[i].second == simbolo) {
+            const auto e = m_emprestadas.takeAt(i);
+            // Usar um teclado ligado ao PC, ou trocar de layout, desfaz o empréstimo.
+            if (xcb_key_symbols_get_keysym(s, e.first, 0) != simbolo) break;
+            m_emprestadas.append(e);
+            xcb_key_symbols_free(s);
+            return e.first;
+        }
     quint8 achado = 0;
     QList<quint8> livres;
     for (int k = c->min_keycode; k <= c->max_keycode && !achado; ++k) {
@@ -685,10 +768,26 @@ void Janelas::tecla(const QString &nome)
 
 void Janelas::proximaTecla()
 {
+    // No ritmo de uma pessoa. Muitos programas (os da Steam e os feitos em SDL, por exemplo) olham se o Shift está apertado uma vez
+    // por quadro: apertado e solto no mesmo instante, a letra sai minúscula e o @ sai 2.
+    if (!m_passos.isEmpty()) {
+        const Passo p = m_passos.takeFirst();
+        mandar(p);
+        m_digita.start(p.depois);
+        return;
+    }
+    auto apertar = [this](int k, bool shift, bool altgr, bool nucleo) {
+        if (shift) m_passos << Passo{nucleo ? Ponteiro::SHIFT : int(m_shift), true, nucleo, 40};
+        if (altgr) m_passos << Passo{Ponteiro::ALTGR, true, nucleo, 40};
+        m_passos << Passo{k, true, nucleo, 30} << Passo{k, false, nucleo, shift || altgr ? 40 : 15};
+        if (altgr) m_passos << Passo{Ponteiro::ALTGR, false, nucleo, 20};
+        if (shift) m_passos << Passo{nucleo ? Ponteiro::SHIFT : int(m_shift), false, nucleo, 20};
+    };
     if (!m_toques.isEmpty()) {
+        if (const int falta = m_ponteiro.faltaParaTeclas()) { m_digita.start(falta); return; }
         const Teclas::Toque t = m_toques.takeFirst();
-        m_ponteiro.tecla(t.codigo, t.shift, t.altgr);
-        m_digita.start(12);
+        if (t.codigo) apertar(t.codigo, t.shift, t.altgr, true);
+        m_digita.start(0);
         return;
     }
     if (m_fila.isEmpty()) return;
@@ -697,14 +796,15 @@ void Janelas::proximaTecla()
     // O programa precisa de um instante para saber que a tecla emprestada mudou.
     if (novo) { m_digita.start(70); return; }
     m_fila.removeFirst();
-    if (k) {
-        const quint8 s = m_shift;
-        if (shift) xcb_test_fake_input(m_x, XCB_KEY_PRESS, s, XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0);
-        for (uint8_t tipo : {uint8_t(XCB_KEY_PRESS), uint8_t(XCB_KEY_RELEASE)}) xcb_test_fake_input(m_x, tipo, k, XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0);
-        if (shift) xcb_test_fake_input(m_x, XCB_KEY_RELEASE, s, XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0);
-        xcb_flush(m_x);
-    }
-    m_digita.start(12);
+    if (k) apertar(k, shift, false, false);
+    m_digita.start(0);
+}
+
+void Janelas::mandar(const Passo &p)
+{
+    if (p.nucleo) { m_ponteiro.tecla(p.codigo, p.aperta); return; }
+    xcb_test_fake_input(m_x, p.aperta ? XCB_KEY_PRESS : XCB_KEY_RELEASE, uint8_t(p.codigo), XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0);
+    xcb_flush(m_x);
 }
 
 // Janelas guardadas por recuar(). Se o launcher reiniciou e perdeu a lista, procura as que o
@@ -730,6 +830,7 @@ QList<Janelas::Janela> Janelas::escondidas() const
 
 void Janelas::moverMouse(int dx, int dy)
 {
+    m_moveuControle.start();
     if (!dx && !dy) return;
     if (m_wayland && m_ponteiro.abrir()) { m_ponteiro.mover(dx, dy); return; }
     if (!m_xtest) return;
@@ -739,6 +840,7 @@ void Janelas::moverMouse(int dx, int dy)
 
 void Janelas::centrarPonteiro()
 {
+    m_moveuControle.start();
     if (!m_xtest || m_wayland) return;
     auto *p = xcb_query_pointer_reply(m_x, xcb_query_pointer(m_x, m_raiz), nullptr);
     auto *g = xcb_get_geometry_reply(m_x, xcb_get_geometry(m_x, m_raiz), nullptr);

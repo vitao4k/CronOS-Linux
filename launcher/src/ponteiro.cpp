@@ -1,4 +1,5 @@
 #include "ponteiro.h"
+#include <algorithm>
 #include <cstring>
 #include <fcntl.h>
 #include <linux/uinput.h>
@@ -45,7 +46,7 @@ bool Ponteiro::abrir()
 
 bool Ponteiro::abrirTeclado()
 {
-    if (!m_tentouTeclas) { m_tentouTeclas = true; m_teclas = criar(true); }
+    if (!m_tentouTeclas) { m_tentouTeclas = true; m_teclas = criar(true); m_desdeTeclas.start(); }
     return m_teclas >= 0;
 }
 
@@ -72,15 +73,12 @@ void Ponteiro::botao(int b, bool apertado)
     enviar(m_fd, EV_SYN, SYN_REPORT, 0);
 }
 
-void Ponteiro::tecla(int codigoX11, bool shift, bool altgr)
+int Ponteiro::faltaParaTeclas() const { return m_desdeTeclas.isValid() ? int(std::max<qint64>(0, 900 - m_desdeTeclas.elapsed())) : 0; }
+
+void Ponteiro::tecla(int codigoX11, bool aperta)
 {
-    auto uma = [this](int k, bool aperta) { enviar(m_teclas, EV_KEY, k, aperta); enviar(m_teclas, EV_SYN, SYN_REPORT, 0); };
     const int k = codigoX11 - 8;     // o X11 numera as teclas 8 acima do kernel
-    if (k < 1 || k > 247) return;
-    if (shift) uma(KEY_LEFTSHIFT, true);
-    if (altgr) uma(KEY_RIGHTALT, true);
-    uma(k, true);
-    uma(k, false);
-    if (altgr) uma(KEY_RIGHTALT, false);
-    if (shift) uma(KEY_LEFTSHIFT, false);
+    if (k < 1 || k > 247 || m_teclas < 0) return;
+    enviar(m_teclas, EV_KEY, k, aperta);
+    enviar(m_teclas, EV_SYN, SYN_REPORT, 0);
 }

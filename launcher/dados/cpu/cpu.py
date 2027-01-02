@@ -6,8 +6,9 @@ caminho do bc250-detect: sobe de 100 em 100 MHz, com o processador em carga máx
 sempre que ela passaria do limite escolhido. A diferença é que aqui a temperatura, a tensão e as contas feitas
 pelo processador são conferidas durante todo o passo, e não só no fim.
 
-  cpu.py testar MHZ MV GRAUS [MINUTOS]   testa e, se você confirmar, usa sempre que o PC ligar. Depois da subida, fica
-                                 MINUTOS em carga máxima no clock escolhido (1, se não disser)
+  cpu.py testar MHZ MV GRAUS [MINUTOS [normal|maxima]]   testa e, se você confirmar, usa sempre que o PC ligar. Depois da subida, fica
+                                 MINUTOS em carga máxima no clock escolhido (1, se não disser). A carga normal é a mesma
+                                 conta do bc250-detect; a maxima usa contas vetoriais, que esquentam bem mais
   cpu.py reaplicar               aplica de novo o que está salvo (depois de um desligamento repentino, por exemplo)
   cpu.py fabrica                 volta aos valores de fábrica e deixa de ligar com o PC
   cpu.py ligar | desligar        usados pelo serviço, ao ligar e ao desligar o PC
@@ -117,11 +118,11 @@ class Placa:
 class Carga:
     """Ocupa todos os núcleos com contas de resultado conhecido (programa carga-cpu)."""
 
-    def __init__(self):
-        self.p = None
+    def __init__(self, tipo="normal"):
+        self.p, self.tipo = None, tipo
 
     def ligar(self):
-        self.p = subprocess.Popen([str(AQUI / "carga-cpu")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.p = subprocess.Popen([str(AQUI / "carga-cpu"), self.tipo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def errou(self):
         return self.p is not None and self.p.poll() is not None
@@ -428,7 +429,7 @@ def voltar(placa, antes):
         anotar_agora(FABRICA)
 
 
-def testar(alvo, mv_max, graus, minutos=1):
+def testar(alvo, mv_max, graus, minutos=1, tipo="normal"):
     for v, (a, b), nome in ((alvo, MHZ, "O clock"), (mv_max, MV, "A tensão"), (graus, GRAUS, "A temperatura"), (minutos, MINUTOS, "A duração")):
         if not a <= v <= b:
             raise Parar(f"{nome} precisa ficar entre {a} e {b}.")
@@ -437,8 +438,8 @@ def testar(alvo, mv_max, graus, minutos=1):
     termometro = sensor()
     if not termometro:
         raise Parar("Não achei o sensor de temperatura da CPU. Sem ele o teste não é seguro.")
-    carga = Carga()
-    anotar(f"INICIO {boot()} {alvo} {mv_max} {graus}")
+    carga = Carga(tipo)
+    anotar(f"INICIO {boot()} {alvo} {mv_max} {graus} {tipo}")
     dizer(f"Testando a CPU até {alvo} MHz, no máximo {mv_max} mV e {graus} graus.")
     dizer(f"São {SEGUNDOS:.0f} segundos em carga máxima por passo, e {minutos} min no último. Se o PC travar, desligue e ligue: nada fica salvo.")
     dizer()
@@ -477,7 +478,8 @@ def testar(alvo, mv_max, graus, minutos=1):
         return 1
     salvar(bom[0], bom[1], graus)
     anotar(f"FIM salvo {bom[0]}")
-    sinal(salvo={"mhz": bom[0], "mv": mv_max, "graus": graus})
+    # teste 2: a carga que ocupa o processador de verdade. Até a 1.5.0, ela era leve demais.
+    sinal(salvo={"mhz": bom[0], "mv": mv_max, "graus": graus, "teste": 2, "carga": tipo, "quente": bom[3]})
     encerrar(f"Pronto: a CPU usa {bom[0]} MHz, agora e sempre que o PC ligar.")
     return 0
 
@@ -568,8 +570,8 @@ def main(a):
         return desligar()
     if not eh_bc250():
         raise Parar("Este computador não é uma BC-250. Nada foi mudado.")
-    if a[:1] == ["testar"] and len(a) in (4, 5) and all(x.isdigit() for x in a[1:]):
-        return testar(*map(int, a[1:]))
+    if a[:1] == ["testar"] and len(a) in (4, 5, 6) and all(x.isdigit() for x in a[1:5]) and a[5:] in ([], ["normal"], ["maxima"]):
+        return testar(*map(int, a[1:5]), *a[5:])
     if a == ["fabrica"]:
         return fabrica()
     if a == ["reaplicar"]:

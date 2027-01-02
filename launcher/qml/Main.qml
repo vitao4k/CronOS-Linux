@@ -443,6 +443,25 @@ Window {
     // Trocar de janela dentro do programa muda a resposta por um instante: só vale o que firmar.
     Timer { id: volta; interval: 500; onTriggered: if (!dica.quer) dica.sumir(); else dica.active = true }
 
+    // ---- Um X para quem usa mouse e teclado. Com o controle, a dica já diz como fechar ----
+    Loader {
+        id: botaoX
+        readonly property bool vale: Janelas.gamescope && !!sessao.appNaFrente.id && !sessao.janelaWeb && !sessao.painel && !Janelas.launcherAtivo
+        readonly property bool quer: vale && Janelas.lugarX.width > 0 && !flutuante.teclado && (Janelas.mouseEmUso || !Controle.conectado)
+        onValeChanged: Janelas.vigiarMouse = vale
+        active: false
+        sourceComponent: BotaoFechar { transientParent: null }
+        onLoaded: Janelas.abrirMedidor(item)
+        onQuerChanged: if (quer) active = true; else { if (item) Janelas.fecharPorCima(item); active = false }
+    }
+    Binding { target: Janelas; property: "tamanhoX"; value: Math.round(46 * Tema.escala) }
+    Connections {
+        target: Janelas
+        function fechar() { if (sessao.temporariaNaFrente) sessao.fecharTemporaria(); else sessao.fecharDaFrente() }
+        function onCliqueNoX() { if (botaoX.quer) fechar() }
+        function onAltF4() { if (botaoX.vale) fechar() }
+    }
+
     // ---- Medidor de desempenho, por cima do jogo ----
     Loader {
         id: medidor

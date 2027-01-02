@@ -2,6 +2,8 @@
 #include "kwin.h"
 #include "ponteiro.h"
 #include "teclas.h"
+#include <QElapsedTimer>
+#include <QRectF>
 #include <QObject>
 #include <QPointer>
 #include <QQuickWindow>
@@ -31,7 +33,21 @@ class Janelas : public QObject {
     Q_PROPERTY(bool semMouse READ semMouse NOTIFY mudou)
     // Enquanto ligado, o Esc do teclado vem para cá e não para a janela que está na frente.
     Q_PROPERTY(bool pegarEsc MEMBER m_pegarEsc WRITE definirPegarEsc NOTIFY mudou)
+    // ---- Mouse e teclado em um programa, no Gamescope ----
+    // Enquanto ligado, acompanha o mouse para o X de fechar, e Alt+F4 vem para cá.
+    Q_PROPERTY(bool vigiarMouse READ vigiarMouse WRITE definirVigiarMouse NOTIFY mouseMudou)
+    Q_PROPERTY(int tamanhoX MEMBER m_tamanhoX NOTIFY mouseMudou)
+    Q_PROPERTY(bool mouseEmUso READ mouseEmUso NOTIFY mouseMudou)     // um mouse de verdade se mexeu há pouco
+    Q_PROPERTY(bool sobreX READ sobreX NOTIFY mouseMudou)
+    Q_PROPERTY(QRectF lugarX READ lugarX NOTIFY mouseMudou)           // onde desenhar o X, na tela
 public:
+    bool vigiarMouse() const { return m_vigia.isActive(); }
+    void definirVigiarMouse(bool sim);
+    bool mouseEmUso() const { return m_mouseEmUso; }
+    bool sobreX() const { return m_sobreX; }
+    QRectF lugarX() const { return m_lugarX; }
+    // O X fica no canto de cima, à direita, da janela da frente. zona: o mesmo lugar, nas coordenadas dela.
+    static QRectF lugarDoX(const QSize &tela, const QRect &janela, int tamanho, QRectF *zona);
     explicit Janelas(QObject *pai = nullptr);
     ~Janelas() override;
 
@@ -101,6 +117,9 @@ public:
     void teclaFalsa(quint32 simbolo);
 
 signals:
+    void mouseMudou();
+    void cliqueNoX();
+    void altF4();
     void launcherAtivoMudou();
     void mudou();
     void frenteMudou();
@@ -111,6 +130,13 @@ signals:
 private:
     void conferirFoco();
     bool m_ativo = false;
+    void olharMouse();
+    QTimer m_vigia;
+    QElapsedTimer m_moveuControle, m_moveuMouse;      // a última vez de cada um
+    QPoint m_ondeMouse{-1, -1};
+    QRectF m_lugarX, m_zonaX;
+    int m_tamanhoX = 46, m_voltas = 0;
+    bool m_mouseEmUso = false, m_sobreX = false, m_apertado = false, m_comecouNoX = false;
     quint32 atomo(const char *nome) const;
     bool pedirFim(quint32 janela);
     void propriedade(quint32 janela, const char *nome, quint32 valor);
@@ -125,6 +151,9 @@ private:
     Kwin m_kwin;
     Ponteiro m_ponteiro;
     QList<Teclas::Toque> m_toques;               // teclas por apertar no teclado virtual
+    struct Passo { int codigo; bool aperta, nucleo; int depois; };      // código do X11; nucleo: pelo teclado virtual do kernel
+    QList<Passo> m_passos;                       // o que falta da tecla que está sendo apertada agora
+    void mandar(const Passo &p);
     QSet<QString> m_ajustadas;
     bool m_pegarEsc = false, m_wayland = false;
     quint8 m_shift = 50;

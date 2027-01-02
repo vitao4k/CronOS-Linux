@@ -1,4 +1,4 @@
-# CronOS Launcher: versão 1.5.0
+# CronOS Launcher: versão 1.5.1
 
 Modo de jogo do CronOS em C++ e Qt 6/QML. Abre jogos nativos, jogos de Windows pelo Proton, a
 biblioteca da Steam, instala jogos da Epic e da GOG, e agora tem Configurações, Terminal e o
@@ -101,8 +101,14 @@ Valem na Steam, nos sites e nos programas da aba Apps:
 
 A velocidade do ponteiro fica em Configurações > Controles.
 
-O teclado também está no Painel Rápido (botão central), em qualquer programa.
+O teclado também está no Painel Rápido (botão central), em qualquer programa. `@` e `_` ficam na primeira página. Na tecla de
+maiúsculas, um toque vale para uma letra e dois travam.
 Para um programa que já entende controle: aba Apps > X > Controle como mouse.
+
+## Fechar programas com mouse e teclado
+
+No modo jogo não há barra de título. Mexa o mouse e um X aparece no canto superior direito do programa aberto. Alt+F4 também fecha.
+No controle, segure B.
 
 ## Sons
 
@@ -202,17 +208,23 @@ corrige o arquivo `freq1_input`, que o MangoHud também lê. Programas que leem 
 
 Configurações > Desempenho > Unidades da GPU. A placa vem com 24 CUs ligadas e pode ter até 40.
 
-- **Desbloquear unidades da GPU:** liga a quantidade escolhida de uma vez e ocupa a placa com contas de resultado conhecido. Uma unidade com
+- **Desbloquear unidades da GPU:** mede a velocidade só com as 24, liga a quantidade escolhida de uma vez e ocupa a placa com contas de resultado conhecido. Uma unidade com
   defeito erra a conta ou trava a placa.
 - **Se falhar,** o launcher testa cada par sozinho, marca os ruins e deixa ligados só os bons.
 - **Se o PC travar,** desligue e ligue. Nada foi salvo, e "Continuar o teste interrompido" segue de onde parou.
+- **Ganho:** no fim, mostra quantas vezes a placa ficou mais rápida em cálculo puro. Com 40, o máximo possível é 1,67. Se elas ligaram
+  e a placa não acelerou, o launcher avisa. Nos jogos o ganho é menor.
 - **Usar sempre** só aparece para o que passou no teste.
+- **LACT mostrando 24:** o driver conta as unidades uma vez, ao ligar o PC. No CronOS, o que foi aprovado vai para uma opção do kernel
+  (`amdgpu.bc250_cc_wgp_mask`), e depois de reiniciar o driver, o LACT e o Vulkan contam todas. O kernel reserva do menu de início
+  continua com as 24. Nas outras distros, um serviço liga as unidades depois, e o LACT segue em 24.
 - O teste para em 95 graus. Calor não conta como defeito.
 - **Escolher 24 e aplicar** desfaz tudo, agora e ao ligar o PC.
 
 O BC250 Control Center não é necessário. No primeiro desbloqueio, o launcher baixa o `bc250-cu-live-manager` (WinnieLV) do GitHub
 do autor, sempre na mesma versão e conferido: ele não vem junto porque não tem uma licença clara. O programa `umr` também não é
-necessário: `registros.py` faz as duas operações que ele faria, só na BC-250 e só nos três registradores das unidades. Um teste curto não garante tudo: jogue algo pesado antes de deixar fixo.
+necessário: `registros.py` faz as duas operações que ele faria, só na BC-250 e só nos três registradores das unidades
+(`CC_GC_SHADER_ARRAY_CONFIG`, `SPI_PG_ENABLE_STATIC_WGP_MASK` e `RLC_PG_ALWAYS_ON_WGP_MASK`). Um teste curto não garante tudo: jogue algo pesado antes de deixar fixo.
 
 ## Durante o jogo
 
@@ -305,6 +317,9 @@ Você escolhe clock (3500 a 4200 MHz), tensão (950 a 1300 mV) e temperatura (70
 2. Sobe de 100 em 100 MHz, com 10 segundos de carga máxima em cada passo, e baixa a curva de tensão para caber no limite.
    Depois da subida, mantém todos os núcleos no clock final, em carga máxima, por 1, 5, 15 ou 30 minutos. Cada processador tem uma
    conta presa nele, e o clock de cada núcleo é conferido o tempo todo: se um deles não acompanhar, o teste para e diz qual.
+   **Carga normal:** a mesma conta do `stress`, que o BC-250 Control Center usa, mas com o resultado conferido. **Carga máxima:** contas
+   vetoriais (AVX2 e FMA), como as do Prime95, que esquentam bem mais do que qualquer jogo. Até a 1.5.0 a carga era leve demais: se o seu
+   clock foi aprovado por ela, o launcher pede para refazer o teste.
 3. Para no clock escolhido, ou se: a tensão não couber, a temperatura chegar ao limite, o clock cair sozinho ou o processador errar uma conta.
 4. Aplica o último passo que passou, em experiência por até 60 minutos: use sempre, jogue antes de decidir, ou volte ao que era. Fechar o launcher desfaz.
 
@@ -511,6 +526,7 @@ Testes: `cmake -S . -B build -DTESTES=ON && cmake --build build --parallel "$(np
 - `src/site.cpp` e `dados/site.qml`: janela de sites
 - `src/despedida.cpp`: quando fechar a Steam
 - `qml/TecladoFlutuante.qml` e `src/ponteiro.cpp`: teclado e mouse por cima de outros programas
+- `src/janelas.cpp` e `qml/BotaoFechar.qml`: janelas no Gamescope, o X de fechar e a escrita do teclado na tela
 - `src/kwin.cpp` e `src/teclas.cpp`: janelas do KDE no Wayland e teclas para escrever nelas
 - `src/lojarecomp.cpp`: catálogo do RecompLauncher na Loja
 - `src/telas.cpp` e `dados/cronos-sessao`: resolução de saída

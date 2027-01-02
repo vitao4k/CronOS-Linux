@@ -91,9 +91,12 @@ elif a[0] == "install-service": open(U, "w").write("x")
 elif a[0] == "uninstall-service": [os.path.exists(x) and os.remove(x) for x in (C, U)]
 '''
 CARGA_GPU = f'''#!/usr/bin/python3
-import json, sys, time
+import json, os, sys, time
 m = json.load(open("{R}/vivo.json"))["m"]; ruins = json.load(open("{R}/defeitos.json"))
 time.sleep(min(2.0, float(sys.argv[1]) / 20))
+n = sum(bin(x).count("1") for x in m)
+if os.path.exists("{R}/sem-ganho"): n = 12
+print("VAZAO", 500 * n)
 sys.exit(2 if any(m[int(r[0]) * 2 + int(r[2])] >> int(r[4]) & 1 for r in ruins) else 0)
 '''
 
@@ -121,7 +124,7 @@ def montar(cmdline="", zswap="N", ruins=()):
     if len(sys.argv) > 1:
         shutil.copy(sys.argv[1], P / "carga-cpu")
     else:
-        programa(P / "carga-cpu", "#!/bin/sh\nexec sleep 100\n")
+        programa(P / "carga-cpu", f"#!/bin/sh\necho $1 >> {R}/carga.log\nexec sleep 100\n")
     programa(B / "systemctl", SYSTEMCTL)
     programa(B / "busctl", f'#!/bin/bash\n[ -e {R}/governador-mudo ] && {{ echo "Unknown object" >&2; exit 1; }}\necho "${{@:7}}" >> {R}/busctl.log\n')
     programa(B / "sysctl", f'#!/bin/bash\nv=${{!#}}; echo ${{v#*=}} > {R}/proc/sys/vm/swappiness\n')
@@ -199,7 +202,7 @@ vivo = lambda: json.loads(ler("vivo.json"))["m"]
 
 # ---- Quem pode pedir, e o quê ----
 montar()
-x = Pedido({"op": "ola"}).acabar(); caso("ola diz a versão", x["ok"] and x["versao"] == 9, x)
+x = Pedido({"op": "ola"}).acabar(); caso("ola diz a versão", x["ok"] and x["versao"] == 10, x)
 x = Pedido({"op": "ola"}, uid=1500).acabar(); caso("usuário autorizado passa", x["ok"], x)
 q = Pedido({"op": "swap", "uso": 10}, uid=1501); x = q.acabar(); caso("outro usuário é recusado", not x["ok"] and x["codigo"] == "negado" and ler("proc/sys/vm/swappiness") == "180\n" and "recusado: usuário 1501" in q.diario, (x, q.diario))
 for nome, ruim in {"op que não existe": {"op": "rodar", "comando": "id"}, "campo a mais": {"op": "swap", "uso": 10, "arquivo_de": "/etc/shadow"}, "texto no lugar de número": {"op": "swap", "uso": "10; rm -rf /"},
@@ -379,11 +382,12 @@ montar(); q = Pedido({"op": "cpu-testar", "mhz": 3800, "mv": 1275, "graus": 85})
 caso("CPU: testa, mostra andamento e pergunta", x["t"] == "pergunta" and x["tipo"] == "cpu" and x["mhz"] == 3800 and any(l["t"] == "andamento" and 0 < l["pct"] <= 100 for l in q.linhas) and placa()["mhz"] == 3800, (x, q.linhas))
 y, _ = pedir(op="swap", uso=10); caso("um pedido de cada vez", not y["ok"] and "em andamento" in y["x"], y)
 q.mandar(responder=True); x = q.acabar()
-caso("CPU: manter salva e liga com o PC", x["ok"] and salvo()["cpu"] == {"mhz": 3800, "mv": 1275, "graus": 85} and "frequency = 3800" in ler("etc/bc250-smu-oc.conf") and (R / "ligados/bc250-smu-oc.service").exists() and json.loads(ler("run/cronos/cpu.json"))["mhz"] == 3800, (x, salvo()))
+caso("CPU: manter salva e liga com o PC", x["ok"] and {k: salvo()["cpu"][k] for k in ("mhz", "mv", "graus", "teste", "carga")} == {"mhz": 3800, "mv": 1275, "graus": 85, "teste": 2, "carga": "normal"} and "frequency = 3800" in ler("etc/bc250-smu-oc.conf") and (R / "ligados/bc250-smu-oc.service").exists() and json.loads(ler("run/cronos/cpu.json"))["mhz"] == 3800, (x, salvo()))
 for i in range(4):
     for n, v in (("scaling_governor", "powersave"), ("scaling_min_freq", "1400000"), ("scaling_max_freq", "3500000")): (d := R / f"sys/devices/system/cpu/cpu{i}/cpufreq").mkdir(parents=True, exist_ok=True); (d / n).write_text(v)
 freq = lambda n: {ler(f"sys/devices/system/cpu/cpu{i}/cpufreq/{n}") for i in range(4)}
-q = Pedido({"op": "cpu-testar", "mhz": 3600, "mv": 1275, "graus": 90, "minutos": 5}); q.ate("andamento"); g = freq("scaling_governor"), freq("scaling_min_freq"); x = q.ate("pergunta", "fim")
+q = Pedido({"op": "cpu-testar", "mhz": 3600, "mv": 1275, "graus": 90, "minutos": 5, "carga": "maxima"}); q.ate("andamento"); usada = "maxima" if len(sys.argv) > 1 else ler("carga.log").split()[-1]; g = freq("scaling_governor"), freq("scaling_min_freq"); x = q.ate("pergunta", "fim")
+caso("CPU: usa a carga escolhida", usada == "maxima", usada)
 caso("CPU: no teste, todos os núcleos pedem o máximo", g == ({"performance"}, {"3500000"}), g)
 caso("CPU: fica o tempo escolhido no clock final", x["t"] == "pergunta" and x["duracao"] == 5 and sum("Faltam" in l.get("x", "") for l in q.linhas) >= 20 and any("8 núcleos a 3600 MHz" in l.get("x", "") for l in q.linhas), (x, q.linhas[-3:]))
 caso("CPU: depois do teste, o sistema volta a economizar", freq("scaling_governor") == {"powersave"} and freq("scaling_min_freq") == {"1400000"}, freq("scaling_governor"))
@@ -413,6 +417,8 @@ x, _ = pedir(op="cpu-reaplicar"); caso("CPU: aplicar de novo resolve", x["ok"] a
 cpu("desligar"); os.remove(R / "placa.json"); (R / "proc/sys/kernel/random/boot_id").write_text("boot-C"); cpu("ligar"); caso("CPU: desligou direito, liga com o clock salvo", placa()["mhz"] == 3800 and json.loads(ler("run/cronos/cpu.json")) == {"boot": "boot-C", "mhz": 3800, "mv": 0}, placa())
 x, _ = pedir(op="cpu-fabrica"); caso("CPU: fábrica apaga o salvo", x["ok"] and placa()["mhz"] == 3500 and "cpu" not in salvo() and not (R / "etc/bc250-smu-oc.conf").exists(), x)
 
+x, _ = pedir(op="cpu-testar", mhz=3600, mv=1275, graus=90, carga="; id"); caso("CPU: recusa uma carga que não existe", not x["ok"] and "carga" in x["x"], x)
+
 # ---- CUs ----
 montar(); q = Pedido({"op": "cu-testar", "cus_": 40, "segundos": 10}); x = q.ate("pergunta", "fim")
 caso("CUs: 40 ligadas e pergunta se é para sempre", x["t"] == "pergunta" and x["cus"] == 40 and vivo() == [31] * 4, (x, q.linhas))
@@ -434,6 +440,32 @@ t = (P / "cu.py").read_text(); i = t.index('SOMA = "') + 8; (P / "cu.py").write_
 q = Pedido({"op": "cu-testar", "cus_": 40, "segundos": 10}); x = q.ate("pergunta", "fim"); q.mandar(responder=True); y = q.acabar()
 caso("CUs: sem o Control Center, baixa uma vez e desbloqueia", x.get("cus") == 40 and y["ok"] and salvo()["cus"] == 40 and nossa.stat().st_mode & 0o777 == 0o755 and (nossa.parent / "registros.py").exists(), (x, y))
 os.remove(R / "origem"); x, _ = pedir(op="cu-fabrica"); caso("CUs: depois disso não precisa de internet", x["ok"] and vivo() == [7] * 4, x); del AMB["CRONOS_CU_ORIGEM"]
+
+# A prova: a velocidade com as de fábrica e com as outras
+montar(); q = Pedido({"op": "cu-testar", "cus_": 40, "segundos": 10}); x = q.ate("pergunta", "fim"); q.mandar(responder=False); y = q.acabar(); e = json.loads(ler("var/lib/cronos/cu.json"))
+caso("CUs: mede a velocidade antes e depois", x["ganho"] == 1.67 and x["rendeu"] and e["ganho"] == 1.67 and e["fabrica"] == [7] * 4 and any("1,67 vez" in l.get("x", "") for l in q.linhas), (x, e, q.linhas))
+(R / "sem-ganho").write_text(""); q = Pedido({"op": "cu-testar", "cus_": 40, "segundos": 10}); x = q.ate("pergunta", "fim"); q.mandar(responder=False); q.acabar(); (R / "sem-ganho").unlink()
+caso("CUs: ligadas sem ganho, diz a verdade", x["ganho"] == 1 and not x["rendeu"] and x["cus"] == 40, x)
+# No CronOS instalado, quem liga é o kernel, antes de o driver contar
+def cronos():
+    montar(); (R / "etc/cronos/instalado").write_text("{}"); (R / "sys/module/amdgpu/parameters").mkdir(parents=True); (R / "sys/module/amdgpu/parameters/bc250_cc_wgp_mask").write_text("(null)\n")
+    for n, k in (("7.4", "linux-cachyos-bc250"), ("6.18", "linux-cachyos-lts")): d = R / "usr/lib/modules" / n; d.mkdir(parents=True); (d / "pkgbase").write_text(k + "\n"); (d / "vmlinuz").write_text("x")
+    programa(B / "findmnt", "#!/bin/sh\necho 'abcd-1234 /@'\n")
+linha = lambda a: next(l for l in ler(f"boot/loader/entries/{a}.conf").splitlines() if l.startswith("options"))
+cronos(); q = Pedido({"op": "cu-testar", "cus_": 38, "segundos": 10}); x = q.ate("pergunta", "fim"); q.mandar(responder=True); y = q.acabar()
+caso("CUs no CronOS: salva na opção de início", y["ok"] and linha("cronos").endswith(" amdgpu.bc250_cc_wgp_mask=0x1f,0x1f,0x1f,0x0f") and "wgp_mask" not in linha("cronos-reserva") and salvo()["cus"] == 38 and salvo()["cusKernel"] == [31, 31, 31, 15] and not (R / "etc/systemd/system/bc250-cu-live-manager.service").exists() and "LACT" in y["x"], (y, salvo()))
+z = json.loads(ler("etc/cronos/desempenho.json")); S.RAIZ = R; caso("CUs no CronOS: a versão anterior liga com as de fábrica", "wgp_mask" in S.opcoes("linux-cachyos-bc250", "u") and "wgp_mask" not in S.opcoes("linux-cachyos-bc250", "u", "@anterior") + S.opcoes("linux-cachyos-lts", "u"))
+for ruim in ([31, 31, 31], [31, 31, 31, 99], ["1f", 1, 1, 1], "x", [0, 0, 0, 0], [True, 31, 31, 31]): (R / "etc/cronos/desempenho.json").write_text(json.dumps(z | {"cusKernel": ruim})); caso(f"CUs no CronOS: {ruim} não vai para o início", "wgp_mask" not in S.opcoes("linux-cachyos-bc250", "u"))
+(R / "etc/cronos/desempenho.json").write_text(json.dumps(z))
+# Depois de reiniciar: o driver já conta 38. Testar de novo precisa voltar às 24 de verdade para comparar.
+(R / "sys/module/amdgpu/parameters/bc250_cc_wgp_mask").write_text("0x1f,0x1f,0x1f,0x0f\n"); (R / "vivo.json").write_text(json.dumps({"m": [31, 31, 31, 15], "d": [31, 31, 31, 15]}))
+q = Pedido({"op": "cu-testar", "cus_": 40, "segundos": 10}); x = q.ate("pergunta", "fim"); q.mandar(responder=False); q.acabar()
+caso("CUs no CronOS: já ligadas pelo kernel, ainda compara com as 24", x["ganho"] == 1.67 and vivo() == [31] * 4 and salvo()["cus"] == 38, (x, vivo()))
+(M_ := R / "boot/loader/entries/cronos.conf").write_text("options x\n"); x, _ = pedir(op="cu-reaplicar"); caso("CUs no CronOS: aplicar de novo conserta o início", x["ok"] and vivo() == [31, 31, 31, 15] and "wgp_mask=0x1f,0x1f,0x1f,0x0f" in linha("cronos"), (x, vivo()))
+x, _ = pedir(op="cu-fabrica"); caso("CUs no CronOS: fábrica tira do início", x["ok"] and vivo() == [7] * 4 and "wgp_mask" not in linha("cronos") and "cus" not in salvo() and "cusKernel" not in salvo(), (x, salvo()))
+cronos(); shutil.rmtree(R / "usr/lib/modules"); q = Pedido({"op": "cu-testar", "cus_": 40, "segundos": 10}); q.ate("pergunta", "fim"); q.mandar(responder=True); y = q.acabar()
+caso("CUs no CronOS: sem poder mudar o início, usa o serviço", y["ok"] and salvo()["cus"] == 40 and "cusKernel" not in salvo() and (R / "etc/systemd/system/bc250-cu-live-manager.service").exists(), (y, salvo()))
+os.remove(B / "findmnt")
 
 # ---- GPU ----
 montar(); x, _ = pedir(op="gpu-perfil", perfil="manual", min=1000, max=2100, temp=80)
@@ -460,7 +492,7 @@ velho = T / "estado.json"; velho.write_text(json.dumps({"pares": {"0.1.4": "ruim
 inst = lambda *a: subprocess.run(["bash", str(D / "instalar.sh"), *a], env={**AMB, "BASH_ENV": str(T / "env")}, capture_output=True, text=True)
 (T / "env").write_text(f"systemctl() {{ {B}/systemctl \"$@\"; }}\n")
 x = inst("1500", str(velho)); L = R / "usr/local/libexec/cronos"
-caso("instala, e só o administrador pode mudar", x.returncode == 0 and (L / "versao").read_text() == "9\n" and all(f.stat().st_uid == 0 and not f.stat().st_mode & 0o022 for f in [L, *L.rglob("*")]), x.stdout + x.stderr)
+caso("instala, e só o administrador pode mudar", x.returncode == 0 and (L / "versao").read_text() == "10\n" and all(f.stat().st_uid == 0 and not f.stat().st_mode & 0o022 for f in [L, *L.rglob("*")]), x.stdout + x.stderr)
 M = R / "boot/loader/entries"; M.mkdir(parents=True, exist_ok=True); CM = R / "proc/cmdline"; cm0 = CM.read_text() if CM.exists() else None; CM.parent.mkdir(exist_ok=True)
 def boot(cmd):
     for a in ("cronos", "cronos-reserva", "recuperacao"): (M / f"{a}.conf").write_text("title x\noptions  root=UUID=x rw iommu=off usbcore.quirks=a quiet\n")

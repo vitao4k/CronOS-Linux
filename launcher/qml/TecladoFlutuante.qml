@@ -12,6 +12,7 @@ Window {
     property bool bFecha: false
     property bool emCima: false          // para não tapar o campo que está sendo preenchido
     property bool maiuscula: false
+    property bool travada: false         // dois toques em maiúscula: fica até outro toque
     property bool simbolos: false
     property int linha: 1
     property int coluna: 0
@@ -29,8 +30,8 @@ Window {
     x: Janelas.gamescope ? 0 : Screen.virtualX + Math.round((Screen.width - width) / 2)
     y: Janelas.gamescope ? 0 : Screen.virtualY + (emCima ? Math.round(30 * Tema.escala) : Screen.height - height - Math.round(40 * Tema.escala))
 
-    readonly property var letras: ["1234567890-", "qwertyuiop'", "asdfghjklç:", "zxcvbnm,./_"]
-    readonly property var outros: ["áàâãéêíóôõú", "üñ!?@#$%&*+", "()[]{}=<>|\\", "\";~^`°ªº€£§"]
+    readonly property var letras: ["1234567890-", "qwertyuiop@", "asdfghjklç_", "zxcvbnm,./:"]
+    readonly property var outros: ["áàâãéêíóôõú", "üñ!?@#$%&*+", "()[]{}=<>|\\", "\";'~^`°ª€£§"]
     readonly property var especiais: [
         { id: "maiuscula", texto: "", glifo: "maiuscula", l: 2 }, { id: "simbolos", texto: simbolos ? "abc" : "áã#", glifo: "", l: 1 },
         { id: "lugar", texto: emCima ? "↓" : "↑", glifo: "", l: 1 }, { id: "espaco", texto: qsTr("espaço"), glifo: "", l: 3 },
@@ -38,11 +39,11 @@ Window {
     onLinhaChanged: Efeitos.tocar(0)
     onColunaChanged: Efeitos.tocar(0)
 
-    function escrever(c) { Janelas.digitar(maiuscula ? c.toLocaleUpperCase() : c); maiuscula = false }
+    function escrever(c) { Janelas.digitar(maiuscula ? c.toLocaleUpperCase() : c); maiuscula = travada }
     function especialEm(c) { let s = 0; for (let i = 0; i < especiais.length; i++) { s += especiais[i].l; if (c < s) return i } return especiais.length - 1 }
     function inicioDe(i) { let s = 0; for (let k = 0; k < i; k++) s += especiais[k].l; return s }
     function acionarEspecial(id) {
-        if (id === "maiuscula") maiuscula = !maiuscula
+        if (id === "maiuscula") { if (maiuscula && !travada) travada = true; else { maiuscula = !maiuscula; travada = false } }
         else if (id === "simbolos") simbolos = !simbolos
         else if (id === "lugar") emCima = !emCima
         else if (id === "espaco") Janelas.digitar(" ")
@@ -141,6 +142,7 @@ Window {
                             readonly property color cor: sel ? Tema.textoSobre(Tema.destaque) : Tema.texto
                             width: modelData.l * 116 - 8; height: 60; radius: Tema.curva(14)
                             color: sel ? Tema.destaque : modelData.id === "maiuscula" && raiz.maiuscula ? Tema.trilho : Tema.tecla2
+                        border { width: modelData.id === "maiuscula" && raiz.travada ? 3 : 0; color: Tema.destaque }
                             Glifo { visible: es.modelData.glifo; anchors.centerIn: parent; nome: es.modelData.glifo; cor: es.cor; tamanho: 30 }
                             Text { anchors.centerIn: parent; text: es.modelData.texto; color: es.cor; font { family: Tema.fonte; pixelSize: 23; weight: Font.Medium } }
                             MouseArea { anchors.fill: parent; onClicked: raiz.acionarEspecial(es.modelData.id) }

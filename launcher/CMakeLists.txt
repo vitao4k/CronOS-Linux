@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(cronos-launcher VERSION 1.5.0 LANGUAGES CXX)
+project(cronos-launcher VERSION 1.5.1 LANGUAGES CXX)
 
 # O nome do sistema fica SÓ aqui. Para trocar: cmake -DNOME_SISTEMA="Outro Nome" ...
 set(NOME_SISTEMA "CronOS" CACHE STRING "Nome mostrado na interface")
@@ -92,7 +92,7 @@ qt_add_executable(cronos-launcher src/main.cpp)
 set(ARQUIVOS_QML
   qml/Main.qml qml/App.qml qml/TelaAbrindo.qml qml/PainelRapido.qml qml/PainelRegistro.qml
   qml/Tema.qml qml/Glifo.qml qml/Contorno.qml qml/Botao.qml
-  qml/OpcoesEnergia.qml qml/CaixaEnergia.qml qml/AvisoCalor.qml qml/CaixaCalor.qml qml/Medidor.qml qml/JanelaMedidor.qml qml/PainelInstalar.qml qml/FundoVivo.qml qml/Chip.qml qml/Tecla.qml qml/CartaoInicio.qml qml/CartaoJogo.qml qml/CartaoApp.qml
+  qml/OpcoesEnergia.qml qml/CaixaEnergia.qml qml/AvisoCalor.qml qml/CaixaCalor.qml qml/Medidor.qml qml/JanelaMedidor.qml qml/BotaoFechar.qml qml/PainelInstalar.qml qml/FundoVivo.qml qml/Chip.qml qml/Tecla.qml qml/CartaoInicio.qml qml/CartaoJogo.qml qml/CartaoApp.qml
   qml/FundoHeroi.qml qml/BarraSuperior.qml qml/Rodape.qml qml/PaginaInicio.qml qml/PaginaBiblioteca.qml
   qml/PaginaApps.qml qml/PaginaLoja.qml qml/PaginaColecao.qml qml/PaginaTerminal.qml qml/PaginaAjustes.qml qml/LinhaAjuste.qml qml/PainelSensores.qml qml/PainelConsumo.qml qml/Girando.qml qml/SeloNovo.qml qml/Abertura.qml qml/Avatar.qml qml/PainelArmazenamento.qml qml/DialogoOverclock.qml qml/DialogoTela.qml qml/CartaoLoja.qml qml/CampoBusca.qml
   qml/PainelJogoLoja.qml qml/PainelDownloads.qml qml/PainelConta.qml qml/SeletorCapa.qml qml/FormExecutavel.qml qml/NavegadorArquivos.qml qml/TecladoVirtual.qml qml/TecladoFlutuante.qml
@@ -126,7 +126,7 @@ install(TARGETS abrir-login RUNTIME DESTINATION share/cronos-launcher)
 install(FILES dados/entrar.qml dados/site.qml dados/TecladoPagina.qml DESTINATION share/cronos-launcher)
 find_package(Threads REQUIRED)
 add_executable(carga-cpu src/carga.cpp)
-target_link_libraries(carga-cpu PRIVATE Threads::Threads)
+target_compile_options(carga-cpu PRIVATE -O2)
 target_link_options(carga-cpu PRIVATE -static-libstdc++ -static-libgcc)
 set_target_properties(carga-cpu PROPERTIES INSTALL_RPATH "")
 install(TARGETS carga-cpu RUNTIME DESTINATION share/cronos-launcher)
@@ -154,4 +154,9 @@ if(TESTES)
   target_link_libraries(testes-cronos PRIVATE cronos_nucleo Qt6::Test)
   target_compile_definitions(testes-cronos PRIVATE PASTA_FONTE="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME cronos COMMAND testes-cronos)
+endif()
+option(ENSAIOS "Compilar as ferramentas dos ensaios em máquina virtual" OFF)
+if(ENSAIOS)
+  qt_add_executable(digita testes/digita.cpp)
+  target_link_libraries(digita PRIVATE cronos_nucleo Qt6::Quick)
 endif()

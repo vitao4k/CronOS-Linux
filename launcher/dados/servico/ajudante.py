@@ -38,7 +38,7 @@ import subprocess
 import sys
 import time
 
-VERSAO = 9
+VERSAO = 10
 AQUI = pathlib.Path(__file__).resolve().parent
 RAIZ = pathlib.Path(os.environ.get("CRONOS_AJUDANTE_RAIZ", "/"))      # outra pasta no lugar de "/", só nos testes
 TESTE = "CRONOS_AJUDANTE_RAIZ" in os.environ
@@ -316,8 +316,8 @@ def cpu(c, *a, teste=False):
         return rodar(c, [sys.executable, "-I", "-B", str(AQUI / "cpu.py"), *map(str, a)], teste, erros)
 
 
-def cpu_testar(c, mhz, mv, graus, minutos=1):
-    ok, texto, salvo = cpu(c, "testar", mhz, mv, graus, minutos, teste=True)
+def cpu_testar(c, mhz, mv, graus, minutos=1, carga="normal"):
+    ok, texto, salvo = cpu(c, "testar", mhz, mv, graus, minutos, carga, teste=True)
     if ok and salvo:
         salvar(cpu=salvo)
     return resultado(ok, texto)
@@ -344,10 +344,29 @@ def resultado(ok, texto):
 def cus(c, op, *a, teste=False):
     ok, texto, salvo = rodar(c, [sys.executable, "-I", "-B", str(AQUI / "cu.py"), op, str(ESTADO_CU), *map(str, a)], teste)
     if ok and op == "fabrica":
-        salvar(cus=None)
+        tinha = salvos().get("cusKernel")
+        salvar(cus=None, cusKernel=None)
+        if tinha:
+            mudar_sistema(c, "menu")
     elif ok and salvo:
-        salvar(cus=salvo)
+        salvar(cus=salvo["cus"], cusKernel=salvo.get("mascaras"))
+        if salvo.get("mascaras"):
+            try:
+                mudar_sistema(c, "menu")
+            except Parar:
+                # O menu de boot não aceitou: liga como nas outras distros, por um serviço, depois do driver.
+                salvar(cusKernel=None)
+                return cus(c, "salvar", "servico")
     return resultado(ok, texto)
+
+
+def cu_reaplicar(c):
+    m = salvos().get("cusKernel")
+    if not m:
+        return cus(c, "reaplicar")
+    texto = cus(c, "aplicar", *m)
+    mudar_sistema(c, "menu")          # a opção de boot pode ter se perdido
+    return texto
 
 
 def cu_testar(c, cus_, segundos, todas=False):
@@ -724,13 +743,13 @@ PEDIDOS = {
     "animacao": (animacao, {"ligada": um_de(True, False)}, {}, False),
     "protecoes": (protecoes, {"ligadas": um_de(True, False)}, {"senha": senha_boa}, False),
     "swap": (swap, {}, {"arquivo": faixa(0, 64), "zram": faixa(0, 200), "compressao": um_de("lz4", "zstd"), "uso": faixa(0, 200)}, False),
-    "cpu-testar": (cpu_testar, {"mhz": faixa(3500, 4200), "mv": faixa(950, 1300), "graus": faixa(70, 90)}, {"minutos": um_de(1, 5, 15, 30)}, True),
+    "cpu-testar": (cpu_testar, {"mhz": faixa(3500, 4200), "mv": faixa(950, 1300), "graus": faixa(70, 90)}, {"minutos": um_de(1, 5, 15, 30), "carga": um_de("normal", "maxima")}, True),
     "cpu-reaplicar": (cpu_reaplicar, {}, {}, True),
     "cpu-fabrica": (cpu_fabrica, {}, {}, True),
     "cu-testar": (cu_testar, {"cus_": faixa(24, 40, 2), "segundos": faixa(10, 600)}, {"todas": um_de(True, False)}, True),
     "cu-continuar": (lambda c, segundos: cus(c, "continuar", segundos, teste=True), {"segundos": faixa(10, 600)}, {}, True),
     "cu-ler": (lambda c: cus(c, "ler"), {}, {}, True),
-    "cu-reaplicar": (lambda c: cus(c, "reaplicar"), {}, {}, True),
+    "cu-reaplicar": (cu_reaplicar, {}, {}, True),
     "cu-fabrica": (lambda c: cus(c, "fabrica"), {}, {}, True),
     "gpu-perfil": (gpu_perfil, {"perfil": um_de("padrao", "silencioso", "desempenho", "manual")}, {"min": faixa(200, TETO_MHZ), "max": faixa(200, TETO_MHZ), "temp": faixa(65, TETO_GRAUS)}, True),
     "gpu-reaplicar": (gpu_reaplicar, {}, {}, True),

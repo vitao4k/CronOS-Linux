@@ -55,6 +55,20 @@ bool Unidades::ligaComOPc(const QString &raiz, const QString &servico)
     return false;
 }
 
+// Quatro máscaras separadas por vírgula, uma por fileira. Qualquer outra coisa vale zero.
+static int contarTexto(QString t)
+{
+    const QStringList x = t.remove('"').remove('\'').split(',');
+    Unidades::Mascaras m{};
+    if (x.size() != 4) return 0;
+    for (int i = 0; i < 4; ++i) {
+        bool ok;
+        m[size_t(i)] = x[i].trimmed().toInt(&ok, 0);
+        if (!ok || m[size_t(i)] < 0 || m[size_t(i)] > 31) return 0;
+    }
+    return Unidades::contar(m);
+}
+
 void Unidades::atualizar()
 {
     m_ferramenta = false;
@@ -62,14 +76,14 @@ void Unidades::atualizar()
         m_ferramenta |= QFileInfo(m_raiz + f).isExecutable();
     m_kernel = ler(m_raiz + "/sys/module/amdgpu/parameters/bc250_cc_write_mode") == "3";
 
-    m_salvas = 0;
-    if (ligaComOPc(m_raiz)) {
+    const QString mascara = m_raiz + "/sys/module/amdgpu/parameters/bc250_cc_wgp_mask";
+    m_podeKernel = QFile::exists(m_raiz + "/etc/cronos/instalado") && QFile::exists(mascara);
+    m_noKernel = contarTexto(QString::fromUtf8(ler(mascara)));
+
+    m_salvas = m_podeKernel ? m_doKernel : 0;
+    if (!m_salvas && ligaComOPc(m_raiz)) {
         static const QRegularExpression linha("^BC250_WGP_MASKS=(.+)$", QRegularExpression::MultilineOption);
-        const QStringList x = linha.match(QString::fromUtf8(ler(m_raiz + "/etc/bc250-cu-live-manager.conf"))).captured(1).remove('"').remove('\'').split(',');
-        Mascaras m{};
-        bool ok = x.size() == 4;
-        for (int i = 0; ok && i < 4; ++i) { m[size_t(i)] = x[i].trimmed().toInt(&ok, 0); ok = ok && m[size_t(i)] >= 0 && m[size_t(i)] <= 31; }
-        if (ok) m_salvas = contar(m);
+        m_salvas = contarTexto(linha.match(QString::fromUtf8(ler(m_raiz + "/etc/bc250-cu-live-manager.conf"))).captured(1));
     }
 
     // Desde que o serviço de ajustes existe, o que se sabe dos pares fica com ele. Antes, ficava na pasta do usuário.
@@ -79,6 +93,7 @@ void Unidades::atualizar()
     m_pares = o["pares"].toObject().toVariantMap();
     m_interrompido = QStringList{"tudo", "base", "par", "juntas"}.contains(fase) && o["boot"].toString() != boot;
     m_aprovadas = 0;
+    m_ganho = o["ganho"].toDouble();
     if (const QJsonArray a = o["aprovadas"].toArray(); a.size() == 4) m_aprovadas = contar({a[0].toInt(), a[1].toInt(), a[2].toInt(), a[3].toInt()});
     // O que foi lido na placa desde que o PC ligou, pelo nosso serviço ou pelo do Control Center: vale o mais recente.
     m_lidas = 0;
@@ -86,10 +101,12 @@ void Unidades::atualizar()
     for (const char *f : {"/run/cronos/cu.json", "/run/bc250-control-center/cu-live-state.json"})
         if (const QFileInfo x(m_raiz + f); x.exists() && (!melhor.exists() || x.lastModified() > melhor.lastModified())) melhor = x;
     if (const QJsonObject l = QJsonDocument::fromJson(melhor.exists() ? ler(melhor.filePath()) : QByteArray()).object(); melhor.exists() && l["boot_id"].toString() == boot) m_lidas = l["cu_active_cus"].toInt();
+    if (!m_lidas) m_lidas = m_noKernel;
 
     m_divergencias.clear();
     auto por = [this](int salvo, int real, const QString &motivo) { m_divergencias << QVariantMap{{"chave", "cus"}, {"salvo", salvo}, {"real", real}, {"motivo", motivo}}; };
-    if (m_salvas && m_lidas && m_lidas != m_salvas) por(m_salvas, m_lidas, tr("Elas não ligaram junto com o PC, ou outro programa mudou depois."));
+    if (m_salvas && m_salvas == m_doKernel && !m_lidas) por(m_salvas, 24, tr("O PC ligou por outra opção do menu de início, ou a configuração de início mudou."));
+    else if (m_salvas && m_lidas && m_lidas != m_salvas) por(m_salvas, m_lidas, tr("Elas não ligaram junto com o PC, ou outro programa mudou depois."));
     else if (m_nossas && m_nossas != m_salvas) por(m_nossas, m_salvas ? m_salvas : 24, tr("Outro programa trocou o que liga com o PC."));
     avisarControlCenter();
     emit mudou();

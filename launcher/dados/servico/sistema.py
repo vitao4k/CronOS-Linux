@@ -467,8 +467,12 @@ def instalados(raiz):
 
 
 def opcoes(nome, u, subvol="@"):
-    fora = json.loads(ler(RAIZ / "etc/cronos/desempenho.json", "{}") or "{}").get("protecoes") is False
-    return f"root=UUID={u} rootflags=subvol={subvol} rw {KERNELS[nome][2]}" + (" mitigations=off" if fora else "")
+    d = json.loads(ler(RAIZ / "etc/cronos/desempenho.json", "{}") or "{}")
+    # As unidades da GPU aprovadas no teste. Só na opção principal: o kernel reserva e a versão anterior ligam com as de fábrica.
+    m = d.get("cusKernel") if nome == "linux-cachyos-bc250" and subvol == "@" else None
+    cus = isinstance(m, list) and len(m) == 4 and all(type(x) is int and 0 <= x <= 0x1F for x in m) and sum(bin(x).count("1") for x in m) >= 12
+    return (f"root=UUID={u} rootflags=subvol={subvol} rw {KERNELS[nome][2]}" + (" mitigations=off" if d.get("protecoes") is False else "")
+            + (" amdgpu.bc250_cc_wgp_mask=" + ",".join(f"0x{x:02x}" for x in m) if cus else ""))
 
 
 def menu(raiz, u):
@@ -477,7 +481,13 @@ def menu(raiz, u):
     pasta.mkdir(parents=True, exist_ok=True)
     for n, nome in enumerate(instalados(raiz)):
         arq, titulo, _ = KERNELS[nome]
-        (pasta / f"{arq}.conf").write_text(f"title    {titulo}\nsort-key 0{n + 1}-{arq}\nlinux    /vmlinuz-{nome}\ninitrd   /initramfs-{nome}.img\noptions  {opcoes(nome, u)}\n")
+        # A partição de boot não tem diário: grava ao lado, espera chegar ao disco e só então troca.
+        novo = pasta / f"{arq}.novo"
+        novo.write_text(f"title    {titulo}\nsort-key 0{n + 1}-{arq}\nlinux    /vmlinuz-{nome}\ninitrd   /initramfs-{nome}.img\noptions  {opcoes(nome, u)}\n")
+        with open(novo, "rb") as f:
+            os.fsync(f.fileno())
+        os.replace(novo, pasta / f"{arq}.conf")
+    subprocess.run(["sync"])
 
 
 # ---- Depois de instalado ----
@@ -705,7 +715,7 @@ def voltar():
 
 def protecoes(ligadas):
     u, _ = raiz_atual()
-    menu("/", u)
+    menu(RAIZ, u)
     return ("Proteções da CPU ligadas." if ligadas else "Proteções da CPU desligadas.") + " Vale depois de reiniciar."
 
 
@@ -725,6 +735,11 @@ def main(a):
             texto = voltar()
         elif a in (["protecoes", "sim"], ["protecoes", "nao"]):
             texto = protecoes(a[1] == "sim")
+        elif a == ["menu"]:
+            if not instalados(RAIZ):
+                raise Parar("não achei o kernel do CronOS.")
+            menu(RAIZ, raiz_atual()[0])
+            texto = "Opções de boot atualizadas."
         else:
             print(__doc__)
             return 2

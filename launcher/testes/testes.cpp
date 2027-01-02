@@ -29,6 +29,7 @@
 #include "conexoes.h"
 #include "consumo.h"
 #include "quadros.h"
+#include "janelas.h"
 #include "desinstalador.h"
 #include "enxuto.h"
 #include <sys/ipc.h>
@@ -2181,6 +2182,53 @@ private slots:
         QVERIFY(s[0][4].toDouble() >= 300000);
         QVERIFY(!QFile::exists(J + "/Alvo") && QFile::exists(J + "/Vizinho/outro.exe"));
         QVERIFY(QFile::exists(c + "/importante/save.dat"));                                       // o atalho sai, o que ele aponta fica
+    }
+    void unidadesPeloKernel()
+    {
+        QTemporaryDir d;
+        const QString r = d.path() + "/raiz", mascara = r + "/sys/module/amdgpu/parameters/bc250_cc_wgp_mask";
+        Unidades u(d.path(), r);
+        criar(r + "/proc/sys/kernel/random/boot_id", "b1");
+        criar(mascara, "(null)\n");
+        u.atualizar();
+        QVERIFY(!u.podeKernel());               // kernel igual, mas em outro sistema: quem liga é o serviço
+        criar(r + "/etc/cronos/instalado", "{}");
+        criar(r + "/var/lib/cronos/cu.json", js("{'fase':'aprovado','boot':'b1','aprovadas':[31,31,31,31],'ganho':1.62}"));
+        criar(r + "/run/cronos/cu.json", js("{'boot_id':'b1','cu_active_cus':40}"));
+        u.definirSalvas(40, 40);
+        u.atualizar();
+        QVERIFY(u.podeKernel() && u.salvoNoKernel() && u.rendeu() && !u.noKernel());
+        QCOMPARE(u.ganho(), 1.62);
+        QCOMPARE(u.salvas(), 40);
+        QVERIFY(u.divergencias().isEmpty());    // salvas agora: valem já, e no kernel só depois de reiniciar
+        criar(r + "/proc/sys/kernel/random/boot_id", "b2");
+        criar(mascara, "0x1f,0x1f,0x1f,0x1f\n");
+        u.atualizar();
+        QCOMPARE(u.noKernel(), 40);
+        QCOMPARE(u.lidas(), 40);
+        QVERIFY(u.divergencias().isEmpty());
+        criar(mascara, "(null)\n");             // ligou pela opção reserva
+        u.atualizar();
+        QCOMPARE(u.divergencias().size(), 1);
+        QCOMPARE(u.divergencias()[0].toMap()["real"].toInt(), 24);
+        criar(r + "/var/lib/cronos/cu.json", js("{'aprovadas':[31,31,31,31],'ganho':1.03}"));
+        u.atualizar();
+        QVERIFY(!u.rendeu());
+    }
+
+    void xDeFechar()
+    {
+        QRectF z;
+        // Janela do tamanho da tela: no canto.
+        QCOMPARE(Janelas::lugarDoX({1920, 1080}, {0, 0, 1920, 1080}, 50, &z), QRectF(1862, 8, 50, 50));
+        QCOMPARE(z, QRectF(1854, 0, 66, 66));
+        // Menor, no meio: acompanha o canto dela.
+        QCOMPARE(Janelas::lugarDoX({1920, 1080}, {154, 86, 1612, 908}, 50, &z), QRectF(1708, 94, 50, 50));
+        QCOMPARE(z, QRectF(1700, 86, 66, 66));
+        // Pequena: o Gamescope dobra, e o canto vai junto.
+        QCOMPARE(Janelas::lugarDoX({1920, 1080}, {0, 0, 800, 500}, 50, &z), QRectF(1702, 48, 50, 50));
+        QCOMPARE(z, QRectF(767, 0, 33, 33));
+        QVERIFY(Janelas::lugarDoX({1920, 1080}, {}, 50, &z).isEmpty());
     }
     void memoriaUnificada()
     {

@@ -8,6 +8,7 @@ Item {
     property real e: 1
     property bool aberto: false
     property bool maiuscula: false
+    property bool travada: false         // dois toques em maiúscula: fica até outro toque
     property bool simbolos: false
     property int linha: 1
     property int coluna: 0
@@ -27,14 +28,14 @@ Item {
     function abrir(y, topo, area) {
         const livre = area - height
         subir = y < 0 ? 0 : Math.round(Math.max(0, Math.min(height, y - topo - livre * 0.45)))
-        maiuscula = false; simbolos = false; linha = 1; coluna = 0
+        maiuscula = travada = false; simbolos = false; linha = 1; coluna = 0
         aberto = true
     }
     function fechar() { aberto = false; subir = 0 }
     function especialEm(c) { let s = 0; for (let i = 0; i < especiais.length; i++) { s += especiais[i].l; if (c < s) return i } return especiais.length - 1 }
     function inicioDe(i) { let s = 0; for (let k = 0; k < i; k++) s += especiais[k].l; return s }
     function acionarEspecial(id) {
-        if (id === "maiuscula") maiuscula = !maiuscula
+        if (id === "maiuscula") { if (maiuscula && !travada) travada = true; else { maiuscula = !maiuscula; travada = false } }
         else if (id === "simbolos") simbolos = !simbolos
         else if (id === "espaco") Canal.digitar(" ")
         else if (id === "apagar") Canal.apertar(apagar)
@@ -45,7 +46,7 @@ Item {
         if (linha === 4) { acionarEspecial(especiais[especialEm(coluna)].id); return }
         const c = (simbolos ? outros : letras)[linha].charAt(coluna)
         Canal.digitar(maiuscula ? c.toLocaleUpperCase() : c)
-        maiuscula = false
+        maiuscula = travada
     }
     function lado(d) {
         if (linha < 4) coluna = (coluna + d + 11) % 11
@@ -112,7 +113,7 @@ Item {
                     required property int index
                     required property var modelData
                     width: (modelData.l * 118 - 8) * raiz.e
-                    texto: modelData.texto; ligada: modelData.id === "maiuscula" && raiz.maiuscula
+                    texto: modelData.id === "maiuscula" && raiz.travada ? "MAIÚSC." : modelData.texto; ligada: modelData.id === "maiuscula" && raiz.maiuscula
                     sel: raiz.linha === 4 && raiz.especialEm(raiz.coluna) === index
                     onApertada: { raiz.linha = 4; raiz.coluna = raiz.inicioDe(index); raiz.acionarEspecial(modelData.id) }
                 }

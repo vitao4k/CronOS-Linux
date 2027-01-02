@@ -11,6 +11,7 @@ FocusScope {
     property var aoConcluir: null
     property string original
     property bool maiuscula: false
+    property bool travada: false         // dois toques em maiúscula: fica até outro toque
     property bool senha: false
     property bool simbolos: false
     property int linha: 1
@@ -26,8 +27,8 @@ FocusScope {
     opacity: aberto ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Tema.rapido } }
 
-    readonly property var letras: ["1234567890-", "qwertyuiop'", "asdfghjklç:", "zxcvbnm,./_"]
-    readonly property var outros: ["áàâãéêíóôõú", "üñ!?@#$%&*+", "()[]{}=<>|\\", "\";~^`°ªº€£§"]
+    readonly property var letras: ["1234567890-", "qwertyuiop@", "asdfghjklç_", "zxcvbnm,./:"]
+    readonly property var outros: ["áàâãéêíóôõú", "üñ!?@#$%&*+", "()[]{}=<>|\\", "\";'~^`°ª€£§"]
     readonly property var especiais: [
         { id: "maiuscula", texto: "", glifo: "maiuscula", l: 2 }, { id: "simbolos", texto: simbolos ? "abc" : "áã#", glifo: "", l: 2 },
         { id: "espaco", texto: qsTr("espaço"), glifo: "", l: 3 }, { id: "apagar", texto: "", glifo: "apagar", l: 2 },
@@ -37,11 +38,11 @@ FocusScope {
         senha = !!o.senha
         titulo = o.titulo; original = o.texto || ""; aoMudar = o.aoMudar || null; aoConcluir = o.aoConcluir || null
         campo.text = original; campo.cursorPosition = original.length
-        maiuscula = !!o.maiuscula && !original; simbolos = false; linha = 1; coluna = 0
+        travada = false; maiuscula = !!o.maiuscula && !original; simbolos = false; linha = 1; coluna = 0
     }
     function escrever(c) {
         campo.insert(campo.cursorPosition, maiuscula ? c.toLocaleUpperCase() : c)
-        maiuscula = false
+        maiuscula = travada
     }
     function apagar() { if (campo.cursorPosition > 0) campo.remove(campo.cursorPosition - 1, campo.cursorPosition) }
     function concluir() { const f = aoConcluir, t = campo.text; if (senha) campo.clear(); fechar(); if (f) f(t) }
@@ -50,7 +51,7 @@ FocusScope {
     function especialEm(c) { let s = 0; for (let i = 0; i < especiais.length; i++) { s += especiais[i].l; if (c < s) return i } return especiais.length - 1 }
     function inicioDe(i) { let s = 0; for (let k = 0; k < i; k++) s += especiais[k].l; return s }
     function acionarEspecial(id) {
-        if (id === "maiuscula") maiuscula = !maiuscula
+        if (id === "maiuscula") { if (maiuscula && !travada) travada = true; else { maiuscula = !maiuscula; travada = false } }
         else if (id === "simbolos") simbolos = !simbolos
         else if (id === "espaco") escrever(" ")
         else if (id === "apagar") apagar()
@@ -160,6 +161,7 @@ FocusScope {
                         readonly property color cor: sel ? Tema.textoSobre(Tema.destaque) : Tema.texto
                         width: modelData.l * 117 - 9; height: 62; radius: Tema.curva(14)
                         color: sel ? Tema.destaque : (modelData.id === "maiuscula" && raiz.maiuscula) ? Tema.trilho : Tema.tecla2
+                        border { width: modelData.id === "maiuscula" && raiz.travada ? 3 : 0; color: Tema.destaque }
                         Glifo { visible: es.modelData.glifo; anchors.centerIn: parent; nome: es.modelData.glifo; cor: es.cor; tamanho: 30 }
                         Text {
                             anchors.centerIn: parent; text: es.modelData.texto; color: es.cor

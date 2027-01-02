@@ -23,7 +23,7 @@ class Ajudante : public QObject {
     Q_PROPERTY(QString texto READ texto NOTIFY andou)
     Q_PROPERTY(int pct READ pct NOTIFY andou)                        // -1 = não dá para saber
 public:
-    static constexpr int VERSAO = 9;
+    static constexpr int VERSAO = 10;
     Ajudante(const QString &pasta, const QProcessEnvironment &ambiente, const QString &raiz = {}, QObject *pai = nullptr);
 
     QString estado() const { return m_estado; }

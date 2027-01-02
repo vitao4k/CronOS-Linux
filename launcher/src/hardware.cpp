@@ -265,7 +265,7 @@ static QVariantMap doDriver()
         if (::ioctl(fd, DRM_IOCTL_VERSION, &v) == 0 && !qstrcmp(nome, "amdgpu") && ::ioctl(fd, DRM_IOCTL_AMDGPU_INFO, &p) == 0) {
             static const QHash<int, QString> tipos{{AMDGPU_VRAM_TYPE_GDDR5, "GDDR5"}, {AMDGPU_VRAM_TYPE_HBM, "HBM"}, {AMDGPU_VRAM_TYPE_DDR4, "DDR4"}, {AMDGPU_VRAM_TYPE_GDDR6, "GDDR6"},
                                                    {AMDGPU_VRAM_TYPE_DDR5, "DDR5"}, {AMDGPU_VRAM_TYPE_LPDDR4, "LPDDR4"}, {AMDGPU_VRAM_TYPE_LPDDR5, "LPDDR5"}};
-            r = {{"unidades", d.cu_active_number}, {"bits", d.vram_bit_width}, {"tipo", tipos.value(int(d.vram_type))}};
+            r = {{"unidades", d.cu_active_number}, {"contadas", d.cu_active_number}, {"bits", d.vram_bit_width}, {"tipo", tipos.value(int(d.vram_type))}};
         }
         ::close(fd);
         if (!r.isEmpty()) break;
