@@ -16,7 +16,42 @@
 #include <memory>
 
 AntiCheat::AntiCheat(Rede *rede, const QString &dados, std::function<QStringList()> bibliotecas, QObject *pai)
-    : QObject(pai), m_rede(rede), m_dados(dados + "/anticheat"), m_bibliotecas(std::move(bibliotecas)) {}
+    : QObject(pai), m_rede(rede), m_dados(dados + "/anticheat"), m_bibliotecas(std::move(bibliotecas))
+{
+    // O que se achou da última vez já vale ao abrir o launcher.
+    QFile f(m_dados + "/achados.json");
+    if (f.open(QIODevice::ReadOnly)) m_jogos = QJsonDocument::fromJson(f.readAll()).array().toVariantList();
+}
+
+void AntiCheat::guardar() const
+{
+    QDir().mkpath(m_dados);
+    if (QSaveFile s(m_dados + "/achados.json"); s.open(QIODevice::WriteOnly)) { s.write(QJsonDocument(QJsonArray::fromVariantList(m_jogos)).toJson()); s.commit(); }
+}
+
+QString AntiCheat::problema(const QString &id) const
+{
+    for (const QVariant &v : m_jogos) {
+        const QVariantMap m = v.toMap();
+        if (m["id"] != id) continue;
+        const QString l = m["linux"].toString();
+        return l == "nao" || (l == "exige" && !falta().isEmpty()) ? l : QString();
+    }
+    return {};
+}
+
+QStringList AntiCheat::faltaEm(const QString &raiz)
+{
+    auto ler = [&](const QString &a) { QFile f(raiz + a); return f.open(QIODevice::ReadOnly) ? f.read(4096) : QByteArray(); };
+    QStringList l;
+    // Os quatro primeiros bytes são os atributos da variável; o quinto é o valor.
+    const QByteArray sb = ler("/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c");
+    if (sb.size() < 5 || sb[4] != 1) l << tr("Secure Boot");
+    if (ler("/sys/class/tpm/tpm0/tpm_version_major").trimmed() != "2") l << tr("TPM 2.0");
+    if (QDir(raiz + "/sys/class/iommu").entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System).isEmpty()) l << tr("IOMMU ligado");
+    if (const QByteArray b = ler("/sys/kernel/security/lockdown"); !b.contains("[integrity]") && !b.contains("[confidentiality]")) l << tr("kernel bloqueado (lockdown)");
+    return l;
+}
 
 // O componente é um programa de Linux. O Wine o procura em v2/lib64, dentro da pasta indicada.
 QString AntiCheat::conferir(const QString &pasta)
@@ -82,7 +117,9 @@ QString AntiCheat::aceita(const QJsonArray &lista, const QString &nome, quint32 
     const QString alvo = simples(nome);
     QString peloNome;
     for (const QJsonValue &v : lista) {
-        const QString s = v["status"].toString(), r = s == "Supported" || s == "Running" ? "sim" : s == "Denied" || s == "Broken" ? "nao" : "";
+        const QString s = v["status"].toString();
+        QString r = s == "Supported" || s == "Running" ? "sim" : s == "Denied" || s == "Broken" ? "nao" : "";
+        if (r == "sim") for (const QJsonValue &n : v["notes"].toArray()) if (const QString t = n[0].toString(); t.contains("Secure", Qt::CaseInsensitive) && t.contains("TPM", Qt::CaseInsensitive)) r = "exige";
         if (appid && v["storeIds"]["steam"].toString() == QString::number(appid)) return r;
         if (!alvo.isEmpty() && simples(v["name"].toString()) == alvo) peloNome = r;
     }
@@ -105,7 +142,10 @@ void AntiCheat::procurar(bool deNovo)
         QMetaObject::invokeMethod(eu, [eu, achados] {
             if (!eu) return;
             eu->m_procurando = false;
+            // Até a lista chegar, vale o que já se sabia de cada um.
+            for (QVariant &v : *achados) { QVariantMap m = v.toMap(); for (const QVariant &a : std::as_const(eu->m_jogos)) if (a.toMap()["id"] == m["id"]) m["linux"] = a.toMap()["linux"]; v = m; }
             eu->m_jogos = *achados;
+            eu->guardar();
             emit eu->mudou();
             if (achados->isEmpty()) return;
             eu->classificar();
@@ -130,6 +170,7 @@ void AntiCheat::classificar()
             m["linux"] = aceita(lista, m["nome"].toString(), app);
             v = m;
         }
+        guardar();
         emit mudou();
         return true;
     };

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(cronos-launcher VERSION 1.6.0 LANGUAGES CXX)
+project(cronos-launcher VERSION 1.6.1 LANGUAGES CXX)
 
 # O nome do sistema fica SÓ aqui. Para trocar: cmake -DNOME_SISTEMA="Outro Nome" ...
 set(NOME_SISTEMA "CronOS" CACHE STRING "Nome mostrado na interface")

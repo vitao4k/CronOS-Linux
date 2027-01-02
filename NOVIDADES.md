@@ -1,3 +1,9 @@
+## 1.6.1
+
+- Aviso antes de abrir um jogo que o anti-cheat vai recusar, no lugar da janela de erro.
+- Fortnite e outros com o EasyAntiCheat novo aparecem como "Exige Secure Boot e TPM", com o que falta no PC.
+- A contagem de unidades feita pelo driver saiu da tela de Desempenho.
+
 ## 1.6.0
 
 - Tensão da GPU por safe point, lida do config.toml: só a máxima, com as outras automáticas, ou ponto a ponto. O undervolt saiu.

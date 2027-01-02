@@ -181,7 +181,18 @@ Item {
         if (Executor.ativo) { perguntarTroca(item); return }
         while (pilha.length) fechar(pilha[pilha.length - 1])
         if (VisualC.instalando) { perguntarParada(item); return }
+        const p = AntiCheat.problema(item.id)
+        if (p && !Ajustes.valor("semAvisoAntiCheat", "").split("\n").includes(item.id)) { avisarAntiCheat(item, p); return }
         abrirJogo(item)
+    }
+    // O anti-cheat vai recusar: melhor dizer antes do que deixar a pessoa diante de uma janela de erro.
+    function avisarAntiCheat(item, p) {
+        menu.preparar(p === "exige" ? qsTr("%1 não deve abrir neste PC").arg(item.nome) : qsTr("O online de %1 não deve funcionar").arg(item.nome), p === "exige"
+            ? qsTr("O anti-cheat dele (EasyAntiCheat para Linux v2) só aceita PCs que ligam com proteções que faltam aqui: %1. Instalar o EasyAntiCheat da Steam não resolve.").arg(AntiCheat.falta().join(", "))
+            : qsTr("O estúdio não liberou o anti-cheat no Linux. O que é online costuma fechar com erro, em qualquer launcher. A parte offline pode funcionar."), [
+            { nome: qsTr("Voltar"), glifo: "sair" }, { nome: qsTr("Abrir assim mesmo"), glifo: "jogar", acao: () => abrirJogo(item) },
+            { nome: qsTr("Abrir e não avisar mais neste jogo"), glifo: "certo", acao: () => { Ajustes.definir("semAvisoAntiCheat", Ajustes.valor("semAvisoAntiCheat", "").split("\n").filter(x => x).concat([item.id]).join("\n")); abrirJogo(item) } }], 0)
+        abrir(menu)
     }
     function abrirJogo(item) {
         // Jogos de Windows de fora da Steam: antes, vê se falta o Visual C++. Leva um instante.

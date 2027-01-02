@@ -345,6 +345,12 @@ int main(int argc, char **argv)
     });
     QObject::connect(&executor, &Executor::mudou, &antiCheat, [&] { antiCheat.pausar(executor.ativo()); });
     QTimer::singleShot(60000, &antiCheat, [&] { if (!executor.ativo()) antiCheat.procurar(); });
+    // Jogo novo na biblioteca: confere antes de a pessoa abrir.
+    QTimer jogoNovo;
+    jogoNovo.setSingleShot(true);
+    jogoNovo.setInterval(8000);
+    QObject::connect(&jogoNovo, &QTimer::timeout, &antiCheat, [&] { if (!executor.ativo()) antiCheat.procurar(); });
+    QObject::connect(&biblioteca, &Biblioteca::mudou, &jogoNovo, [&] { if (!jogoNovo.isActive()) jogoNovo.start(); });
     executor.definirExtras([&](const QVariantMap &i) {
         QList<QPair<QString, QString>> l;
         const QString id = i["id"].toString();

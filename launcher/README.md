@@ -1,4 +1,4 @@
-# CronOS Launcher: versão 1.6.0
+# CronOS Launcher: versão 1.6.1
 
 Modo de jogo do CronOS em C++ e Qt 6/QML. Abre jogos nativos, jogos de Windows pelo Proton, a
 biblioteca da Steam, instala jogos da Epic e da GOG, e agora tem Configurações, Terminal e o
@@ -260,6 +260,8 @@ Configurações > Sistema > Wine/Proton: os instalados (seus, da Steam e do sist
 - **EasyAntiCheat:** usa o componente da Valve ("Proton EasyAntiCheat Runtime"). Se a Steam já o instalou, é o dela; senão, o launcher o
   baixa do catálogo do Lutris, como o Heroic faz, quando acha um jogo que precisa. Só funciona nos jogos em que o estúdio liberou o
   Linux, e a tela mostra quais, pela lista do AreWeAntiCheatYet. O launcher não altera o jogo nem o anti-cheat.
+- **Fortnite e o EasyAntiCheat para Linux v2:** ele exige Secure Boot, TPM 2.0, IOMMU, lockdown e um kernel com assinatura conhecida. O
+  CronOS usa um kernel próprio para a BC-250, com o IOMMU desligado, então não atende. O launcher avisa antes de abrir o jogo.
 - Cada pacote vem do endereço de quem o publica. A soma é conferida quando existe; sem ela, a tela avisa antes.
 - Ficam em `compatibilitytools.d`, na pasta da Steam: valem no launcher e na Steam (que precisa ser reiniciada para vê-los).
 - O download continua de onde parou, e pausa durante um jogo. Sem conta, o GitHub aceita 60 consultas por hora; a lista fica guardada por uma hora.

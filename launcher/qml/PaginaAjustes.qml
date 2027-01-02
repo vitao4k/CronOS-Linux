@@ -349,10 +349,7 @@ FocusScope {
         if (u.interrompido && !(Ajudante.ocupado && Ajudante.titulo)) l.push({ tipo: "acao", nome: qsTr("Continuar o teste interrompido"), glifo: "alerta", corGlifo: "" + Tema.aviso, alerta: true, desc: qsTr("O PC desligou durante o teste das unidades. O par que estava em teste fica marcado como ruim, e a procura segue com os outros."), acao: () => pedirAjuste({ op: "cu-continuar", segundos: cuTempo }, qsTr("Testando as unidades da GPU")) })
         l.push(...voltaram(u.divergencias, "cus", qsTr("As unidades da GPU voltaram atrás"), x => qsTr("%1 CUs").arg(x), () => pedirAjuste({ op: "cu-reaplicar" }, qsTr("Ligando as unidades da GPU"))))
         l.push({ tipo: "texto", nome: qsTr("Ligadas agora"), glifo: "chip", valor: qsTr("%1 de 40").arg(ligadas), bom: ligadas > 24 })
-        // O driver conta as unidades uma vez só, quando o PC liga. É esse número que o LACT e os outros programas mostram.
-        const contadas = Hardware.gpu.contadas || 0
-        if (contadas && ligadas > 24) l.push({ tipo: "texto", nome: qsTr("Contadas pelo driver"), glifo: contadas === ligadas ? "certo" : "info", corGlifo: contadas === ligadas ? "" + Tema.verde : "", bom: contadas === ligadas, valor: qsTr("%1 de 40").arg(contadas),
-            desc: contadas === ligadas ? qsTr("É o número que o LACT e outros programas mostram.") : qsTr("É o número que o LACT mostra. O driver conta só ao ligar o PC, antes de as outras entrarem.") + (u.salvoNoKernel ? " " + qsTr("Depois de reiniciar, ele conta %1.").arg(u.salvas) : "") })
+        // Quantas o driver contou ao ligar está em Hardware.gpu.contadas. Não aparece na tela, a pedido.
         if (u.ganho && u.aprovadas > 24) l.push({ tipo: "texto", nome: qsTr("Velocidade medida"), glifo: u.rendeu ? "velocimetro" : "alerta", corGlifo: u.rendeu ? "" : "" + Tema.aviso, alerta: !u.rendeu, bom: u.rendeu, valor: qsTr("%1 vez a das 24").arg(u.ganho.toFixed(2).replace(".", ",")),
             desc: u.rendeu ? qsTr("Em cálculo puro, com %1 unidades, no último teste. Nos jogos o ganho é menor.").arg(u.aprovadas) : qsTr("As %1 unidades aceitaram ligar, mas a placa quase não ficou mais rápida. Para voltar, escolha 24 abaixo e aplique.").arg(u.aprovadas) })
         l.push({ tipo: "texto", nome: qsTr("Ao ligar o PC"), glifo: u.salvas ? "certo" : "chip", corGlifo: u.salvas ? "" + Tema.verde : "", valor: u.salvas ? qsTr("%1 de 40").arg(u.salvas) : qsTr("24, de fábrica"), bom: u.salvas > 0 })
@@ -616,8 +613,10 @@ FocusScope {
         l.push(e === "baixando" ? { tipo: "texto", nome: qsTr("Proton EasyAntiCheat"), glifo: "girando", valor: qsTr("Baixando...") }
             : e ? { tipo: "texto", nome: qsTr("Proton EasyAntiCheat"), glifo: "certo", corGlifo: "" + Tema.verde, bom: true, valor: qsTr("Instalado"), desc: (e === "steam" ? qsTr("O da Steam.") + " " : "") + qsTr("Entra sozinho nos jogos de Windows.") }
             : { tipo: "acao", nome: qsTr("Proton EasyAntiCheat"), glifo: "baixar", dica: qsTr("Instalar"), desc: qsTr("Necessário para jogos online com EasyAntiCheat que aceitam Linux."), acao: pedir })
-        for (const j of a.jogos) l.push({ tipo: "texto", nome: j.nome, glifo: "cadeado", bom: j.linux === "sim", alerta: j.linux === "nao", valor: j.linux === "sim" ? qsTr("Aceita Linux") : j.linux === "nao" ? qsTr("Não aceita Linux") : qsTr("Sem informação"),
-            desc: j.linux === "nao" ? qsTr("O estúdio não liberou. A partida online não abre em nenhum launcher, com nenhum Proton.") : "" })
+        const nomes = { sim: qsTr("Aceita Linux"), nao: qsTr("Não aceita Linux"), exige: qsTr("Exige Secure Boot e TPM") }, falta = a.falta()
+        for (const j of a.jogos) l.push({ tipo: "texto", nome: j.nome, glifo: "cadeado", bom: j.linux === "sim", alerta: j.linux === "nao" || (j.linux === "exige" && falta.length > 0), valor: nomes[j.linux] || qsTr("Sem informação"),
+            desc: j.linux === "nao" ? qsTr("O estúdio não liberou. A partida online não abre em nenhum launcher, com nenhum Proton.")
+                : j.linux === "exige" ? qsTr("Usa o EasyAntiCheat novo, que confere como o PC ligou.") + " " + (falta.length ? qsTr("Falta aqui: %1.").arg(falta.join(", ")) : qsTr("Este PC tem o básico, mas o kernel também precisa ter uma assinatura que a Epic aceite.")) : "" })
         return l
     }
     function versoesDoProton(id) {

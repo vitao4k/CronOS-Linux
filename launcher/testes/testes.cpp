@@ -3298,11 +3298,30 @@ private slots:
         criar(j + "/f/1/2/3/4/5/6/EasyAntiCheat/x", "x");
         for (const char *x : {"a", "b", "c"}) QVERIFY2(AntiCheat::usa(j + '/' + x), x);
         for (const char *x : {"e", "f", "nada"}) QVERIFY2(!AntiCheat::usa(j + '/' + x), x);
-        const QJsonArray l = QJsonDocument::fromJson(R"([{"name":"Jogo: Bom™","status":"Supported","storeIds":{"steam":"77"}},{"name":"Fortnite","status":"Denied","storeIds":{"epic":{"namespace":"fn"}}},{"name":"Talvez","status":"Planned","storeIds":[]}])").array();
+        const QJsonArray l = QJsonDocument::fromJson(R"([{"name":"Jogo: Bom™","status":"Supported","storeIds":{"steam":"77"}},{"name":"Fortnite","status":"Denied","storeIds":{"epic":{"namespace":"fn"}}},{"name":"Blindado","status":"Running","notes":[["Requires Secure & Measured Boot, TPM 2.0","x"]]},{"name":"Talvez","status":"Planned","storeIds":[]}])").array();
         QCOMPARE(AntiCheat::aceita(l, "outro nome", 77), "sim");
         QCOMPARE(AntiCheat::aceita(l, "JOGO BOM", 0), "sim");
         QCOMPARE(AntiCheat::aceita(l, "Fortnite", 0), "nao");
         QCOMPARE(AntiCheat::aceita(l, "Talvez", 0), "");
+        QCOMPARE(AntiCheat::aceita(l, "Blindado", 0), "exige");
+        // O que o anti-cheat novo pede do PC
+        const QString r = d.path() + "/pc";
+        QCOMPARE(AntiCheat::faltaEm(r).size(), 4);
+        criar(r + "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c", QByteArray("\x06\0\0\0\x01", 5));
+        criar(r + "/sys/class/tpm/tpm0/tpm_version_major", "2\n");
+        criar(r + "/sys/class/iommu/ivhd0", "");
+        criar(r + "/sys/kernel/security/lockdown", "[none] integrity confidentiality\n");
+        QCOMPARE(AntiCheat::faltaEm(r).size(), 1);
+        criar(r + "/sys/kernel/security/lockdown", "none [integrity] confidentiality\n");
+        QVERIFY(AntiCheat::faltaEm(r).isEmpty());
+        // O que já se sabia vale logo ao abrir o launcher
+        criar(d.path() + "/outro/anticheat/achados.json", js("[{'id':'a','nome':'A','linux':'nao'},{'id':'b','nome':'B','linux':'sim'},{'id':'c','nome':'C','linux':''}]"));
+        {
+            Rede rd;
+            AntiCheat k(&rd, d.path() + "/outro", [] { return QStringList(); });
+            QCOMPARE(k.problema("a"), "nao");
+            QVERIFY(k.problema("b").isEmpty() && k.problema("c").isEmpty() && k.problema("nenhum").isEmpty());
+        }
         QCOMPARE(AntiCheat::aceita(l, "Desconhecido", 5), "");
         const QByteArray catalogo = "[{\"name\":\"x\",\"url\":\"https://a/b\"},{\"name\":\"eac_runtime\",\"url\":\"https://c/eac.tar.xz\"}]";
         QCOMPARE(AntiCheat::enderecoDe(catalogo), "https://c/eac.tar.xz");
